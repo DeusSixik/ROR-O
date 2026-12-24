@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Runtime.CompilerServices;
 using HarmonyLib;
 using RoR2;
 using UnityEngine;
@@ -299,15 +298,17 @@ namespace ROR_O.patches
 
         private static class HurtBoxQueryCache
         {
-            private static readonly ConditionalWeakTable<RadialForce, Slot> Slots = new ConditionalWeakTable<RadialForce, Slot>();
+            private static readonly FixedConditionalWeakTable<RadialForce, Slot> Slots = new FixedConditionalWeakTable<RadialForce, Slot>();
 
             public static bool TryFill(RadialForce force, List<HurtBox> dest)
             {
-                if (force.transform == null || !Slots.TryGetValue(force, out Slot? slot))
+                if (force.transform == null)
                 {
                     return false;
                 }
 
+                // A new slot has Until at zero, so it reads as expired.
+                Slot slot = Slots.GetOrCreateValue(force);
                 Vector3 origin = force.transform.position;
                 if (Time.fixedTime >= slot.Until
                     || (origin - slot.Origin).sqrMagnitude > MoveMetersSqr
@@ -339,7 +340,7 @@ namespace ROR_O.patches
                     return;
                 }
 
-                Slot slot = Slots.GetValue(force, _ => new Slot());
+                Slot slot = Slots.GetOrCreateValue(force);
                 if (slot.Hits.Length < dest.Count)
                 {
                     int size = slot.Hits.Length;

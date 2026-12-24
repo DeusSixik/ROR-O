@@ -1661,6 +1661,17 @@ namespace ROR_O.patches
         }
     }
 
+    // PreUpdate puts every bone back to its rest pose for LateUpdate to pose again. On a frame that LateUpdate skips
+    // the rest pose would be rendered, and the bones would flicker between it and the simulated pose.
+    [HarmonyPatch(typeof(DynamicBone), "PreUpdate")]
+    internal static class KeepSkippedDynamicBonePosePatch
+    {
+        private static bool Prefix(DynamicBone __instance)
+        {
+            return OptimizeDynamicBoneLateUpdatePatch.ShouldSimulate(__instance);
+        }
+    }
+
     [HarmonyPatch(typeof(DynamicBone), "ResetParticlesPosition")]
     internal static class SyncDynamicBoneParticleResetPatch
     {
