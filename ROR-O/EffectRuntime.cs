@@ -1814,11 +1814,17 @@ namespace ROR_O
         {
             if (systems != null)
             {
+                if (gate.systemWasPlaying == null || gate.systemWasPlaying.Length != systems.Length)
+                {
+                    gate.systemWasPlaying = new bool[systems.Length];
+                }
+
                 for (int i = 0; i < systems.Length; i++)
                 {
                     ParticleSystem? system = systems[i];
                     if (system)
                     {
+                        gate.systemWasPlaying[i] = system.isPlaying;
                         system.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
                     }
                 }
@@ -1847,14 +1853,16 @@ namespace ROR_O
             }
         }
 
+        // A burst that had already finished, or a system the effect never started, stays stopped.
         private static void PlaySecondary(ParticleSystem[]? systems, Light[]? lights, EffectCullState gate)
         {
-            if (systems != null)
+            if (systems != null && gate.systemWasPlaying != null)
             {
-                for (int i = 0; i < systems.Length; i++)
+                int count = systems.Length < gate.systemWasPlaying.Length ? systems.Length : gate.systemWasPlaying.Length;
+                for (int i = 0; i < count; i++)
                 {
                     ParticleSystem? system = systems[i];
-                    if (system)
+                    if (system && gate.systemWasPlaying[i])
                     {
                         system.Play(false);
                     }
@@ -1988,6 +1996,7 @@ namespace ROR_O
     internal sealed class EffectCullState
     {
         internal bool secondaryStopped;
+        internal bool[]? systemWasPlaying;
         internal bool[]? lightWasEnabled;
     }
 }
