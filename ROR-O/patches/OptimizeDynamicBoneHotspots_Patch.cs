@@ -94,7 +94,7 @@ namespace ROR_O.patches
                     }
                 }
             }
-            else if (currentFrame - state.LastVisibleFrame <= ROROConfig.DynamicBoneRecentlyVisibleGraceFrames)
+            else if (currentFrame <= state.LastVisibleFrame + ROROConfig.DynamicBoneRecentlyVisibleGraceFrames)
             {
                 return true;
             }
