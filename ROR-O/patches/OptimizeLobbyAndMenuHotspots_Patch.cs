@@ -323,19 +323,37 @@ namespace ROR_O.patches
     public static class OptimizeSteamUserManagerGetSteamAvatarPatch
     {
         [HarmonyPrefix]
-        private static bool Prefix(PlatformID id, UserManager.AvatarSize size, Action<Texture2D> onRecieved)
+        private static bool Prefix(
+            PlatformID id,
+            ref GameObject sender,
+            ref Texture2D? cachedTexture,
+            UserManager.AvatarSize size,
+            ref Action<Texture2D> onRecieved)
         {
-            return SteamAvatarHotspotCache.ShouldRunOriginalRequest(id, size, onRecieved);
-        }
-    }
+            if (!SteamAvatarHotspotCache.ShouldRunOriginalRequest(id, size, onRecieved))
+            {
+                return false;
+            }
 
-    [HarmonyPatch(typeof(SocialUserIconBehavior), nameof(SocialUserIconBehavior.HandleNewTexture))]
-    public static class OptimizeSocialUserIconBehaviorHandleNewTexturePatch
-    {
-        [HarmonyPostfix]
-        private static void Postfix(SocialUserIconBehavior __instance, Texture2D tex)
-        {
-            SteamAvatarHotspotCache.CompleteRequest(__instance.userID, __instance.avatarSize, tex);
+            // Vanilla draws the new avatar into the texture the icon already shows. That texture can be the cached
+            // avatar of another user, so every download gets its own.
+            cachedTexture = null;
+
+            // The answer can arrive after the icon switched to another user or was destroyed. It belongs to the
+            // requested id, and vanilla drops it when the sender is gone, which would strand the other waiting icons.
+            GameObject requester = sender;
+            Action<Texture2D> received = onRecieved;
+            sender = RoR2Application.instance.gameObject;
+            onRecieved = texture =>
+            {
+                if (requester)
+                {
+                    received(texture);
+                }
+
+                SteamAvatarHotspotCache.CompleteRequest(id, size, texture);
+            };
+            return true;
         }
     }
 
