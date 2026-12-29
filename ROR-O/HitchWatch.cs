@@ -226,7 +226,15 @@ namespace ROR_O
         {
             Attach(Metric.Gc, ProfilerCategory.Memory, "GC.Collect");
             InstallPhases();
-            InstallProbes();
+#if DEBUG
+            // Dev-only. A stand sample may already own these probes.
+            watchActive = true;
+            if (!measuringCosts)
+#endif
+            {
+                InstallProbes();
+            }
+
             HitchProbes.Armed = true;
             ResetPhases();
             writeFailed = false;
@@ -249,9 +257,17 @@ namespace ROR_O
 
         private void StopWatch()
         {
-            HitchProbes.Armed = false;
-            RemoveProbes();
-            RemovePhases();
+#if DEBUG
+            // Dev-only. Let an ongoing sample finish.
+            watchActive = false;
+            if (!measuringCosts)
+#endif
+            {
+                HitchProbes.Armed = false;
+                RemoveProbes();
+                RemovePhases();
+            }
+
             FlushPendingHitch(force: true);
             if (summary.Frames > 0)
             {
@@ -1042,6 +1058,49 @@ namespace ROR_O
             publishedWait = 0;
             publishedGpu = 0;
         }
+
+#if DEBUG
+        // Dev-only. Share probes with HitchWatch until the last consumer stops.
+        private static bool measuringCosts;
+        private static bool watchActive;
+
+        internal static void ArmCosts()
+        {
+            measuringCosts = true;
+            InstallPhases();
+            if (probeHarmony == null)
+            {
+                InstallProbes();
+            }
+
+            HitchProbes.Armed = true;
+        }
+
+        internal static void ReleaseCosts()
+        {
+            if (!measuringCosts)
+            {
+                return;
+            }
+
+            measuringCosts = false;
+            if (!watchActive)
+            {
+                HitchProbes.Armed = false;
+                RemoveProbes();
+                RemovePhases();
+            }
+        }
+
+        internal static void CopyPlayerLoop(out float scripts, out float late, out float fixedMs, out float render)
+        {
+            scripts = publishedScripts;
+            late = publishedLate;
+            fixedMs = publishedFixed;
+            render = gpuSeen ? publishedGpu : publishedRenderCpu;
+        }
+
+#endif
 
         private static void InstallPhases()
         {

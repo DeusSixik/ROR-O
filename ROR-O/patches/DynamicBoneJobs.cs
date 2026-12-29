@@ -173,7 +173,12 @@ namespace ROR_O.patches
 
         private static ConfigEntry<bool>? enabled;
 
-        public static bool Active => installed && !failed && enabled?.Value != false;
+        public static bool Active => installed && !failed && (
+#if DEBUG
+            // Dev-only. Keep installation failures visible during a comparison.
+            PerfOverrides.Jobs ??
+#endif
+            enabled?.Value != false);
 
         private static AccessTools.FieldRef<object, T>? ParticleFieldRef<T>(string name)
         {

@@ -157,6 +157,45 @@ namespace ROR_O
             }
         }
 
+#if DEBUG
+        // Dev-only. Export a frame to the stand.
+        internal static int PhaseCount => PhaseNames.Length;
+
+        internal static int MethodCount => MethodNames.Length;
+
+        internal static string PhaseLabel(int index)
+        {
+            return PhaseNames[index];
+        }
+
+        internal static string MethodLabel(int index)
+        {
+            return MethodNames[index];
+        }
+
+        internal static void CopyFrame(long[] phases, long[] methods, int[] calls)
+        {
+            int phaseCount = phases.Length < PhaseFrame.Length ? phases.Length : PhaseFrame.Length;
+            for (int i = 0; i < phaseCount; i++)
+            {
+                phases[i] = PhaseFrame[i];
+            }
+
+            int methodCount = methods.Length < MethodFrame.Length ? methods.Length : MethodFrame.Length;
+            if (calls.Length < methodCount)
+            {
+                methodCount = calls.Length;
+            }
+
+            for (int i = 0; i < methodCount; i++)
+            {
+                methods[i] = MethodFrame[i];
+                calls[i] = CallsFrame[i];
+            }
+        }
+
+#endif
+
         internal static float PublishedPhaseMs(Phase phase)
         {
             return TicksToUs(PhaseFrame[(int)phase]) / 1000f;

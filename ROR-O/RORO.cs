@@ -62,14 +62,24 @@ namespace ROR_O
         public static bool PreserveCriticalHits => preserveCriticalHits?.Value ?? true;
         public static bool PreserveImportantColors => preserveImportantColors?.Value ?? true;
 
-        public static bool EnableDynamicBoneInvisibleThrottling => enableDynamicBoneInvisibleThrottling?.Value ?? true;
+        public static bool EnableDynamicBoneInvisibleThrottling =>
+#if DEBUG
+            // Dev-only. Never write temporary test settings to the profile.
+            PerfOverrides.Bones ??
+#endif
+            enableDynamicBoneInvisibleThrottling?.Value ?? true;
         public static int DynamicBoneInvisibleUpdateInterval => dynamicBoneInvisibleUpdateInterval?.Value ?? 8;
         public static int DynamicBoneRecentlyVisibleGraceFrames => dynamicBoneRecentlyVisibleGraceFrames?.Value ?? 8;
         public static float DynamicBoneVisibleMidDistance => dynamicBoneVisibleMidDistance?.Value ?? 18f;
         public static float DynamicBoneVisibleFarDistance => dynamicBoneVisibleFarDistance?.Value ?? 40f;
         public static int DynamicBoneVisibleMidUpdateInterval => dynamicBoneVisibleMidUpdateInterval?.Value ?? 2;
         public static int DynamicBoneVisibleFarUpdateInterval => dynamicBoneVisibleFarUpdateInterval?.Value ?? 4;
-        public static bool EnableGenericIkInvisibleThrottling => enableGenericIkInvisibleThrottling?.Value ?? true;
+        public static bool EnableGenericIkInvisibleThrottling =>
+#if DEBUG
+            // Dev-only. Never write temporary test settings to the profile.
+            PerfOverrides.Ik ??
+#endif
+            enableGenericIkInvisibleThrottling?.Value ?? true;
         public static int GenericIkInvisibleUpdateInterval => genericIkInvisibleUpdateInterval?.Value ?? 4;
         public static int GenericIkRecentlyVisibleGraceFrames => genericIkRecentlyVisibleGraceFrames?.Value ?? 4;
 
@@ -377,6 +387,10 @@ namespace ROR_O
             gameObject.AddComponent<EffectRuntime>();
             gameObject.AddComponent<LoadingProgressView>();
             gameObject.AddComponent<FrameTimeGraph>();
+#if DEBUG
+            // Dev-only. The stand can change scenes and spawn a stress crowd.
+            gameObject.AddComponent<PerfAutotest>();
+#endif
         }
     }
 }

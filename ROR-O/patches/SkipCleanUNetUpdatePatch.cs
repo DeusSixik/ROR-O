@@ -15,6 +15,10 @@ namespace ROR_O.patches
             AccessTools.FieldRefAccess<NetworkBehaviour, uint>("m_SyncVarDirtyBits");
 
         private static ConfigEntry<bool>? entry;
+#if DEBUG
+        // Dev-only. Report the gate for the stand sample.
+        internal static bool Enabled => entry?.Value == true;
+#endif
 
         internal static void Register(RORO plugin)
         {

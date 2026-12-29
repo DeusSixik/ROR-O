@@ -33,6 +33,13 @@ namespace ROR_O.patches
 
         private static bool Prefix(NetworkAnimator __instance)
         {
+#if DEBUG
+            // Dev-only. Compare both vanilla animator methods on the same crowd.
+            if (PerfOverrides.VanillaAnimator)
+            {
+                return true;
+            }
+#endif
             if (!GetSendMessagesAllowed(__instance))
             {
                 return false;
@@ -97,6 +104,13 @@ namespace ROR_O.patches
 
         private static bool Prefix(NetworkAnimator __instance)
         {
+#if DEBUG
+            // Dev-only. FixedUpdate also calls this patched method.
+            if (PerfOverrides.VanillaAnimator)
+            {
+                return true;
+            }
+#endif
             RunCheckSendRate(__instance, ParameterWriterRef(__instance));
             return false;
         }

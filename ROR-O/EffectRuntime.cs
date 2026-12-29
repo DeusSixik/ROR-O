@@ -601,7 +601,12 @@ namespace ROR_O
             // The menu and lobby have their own long-lived effects. Culling those, or holding a camera
             // from the previous scene, both breaks the lobby effect and throws once that camera is gone.
             bool inRun = (bool)Run.instance;
-            bool enabled = inRun && cullSecondary?.Value == true;
+            bool enabled = inRun && (
+#if DEBUG
+                // Dev-only. Compare culling without changing the effect profile.
+                PerfOverrides.Cull ??
+#endif
+                cullSecondary?.Value == true);
             if (!enabled)
             {
                 if (cullWasEnabled || culledEffects > 0)

@@ -1,0 +1,71 @@
+# Offline checks for the Debug stand. No game, mod manager or local path configuration required.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$launcher = Join-Path $PSScriptRoot 'dev-stand.ps1'
+$debug = Join-Path $root 'ROR-O\bin\Debug\netstandard2.1\ROR-O.dll'
+$release = Join-Path $root 'ROR-O\bin\Release\netstandard2.1'
+$version = (Get-Content -LiteralPath (Join-Path $root 'version.properties') | ConvertFrom-StringData).mod_version
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $release "ROR_O-v$version.zip"))
+try {
+    $dll = $zip.GetEntry('plugins/ror-o/ROR-O.dll')
+    if (!$dll -or ($zip.Entries.FullName -match '(?i)\.ps1$|autotest|dev-stand|regression')) {
+        throw 'Unexpected contents in the Thunderstore ZIP.'
+    }
+    $reader = New-Object IO.BinaryReader($dll.Open())
+    try { $bytes = $reader.ReadBytes($dll.Length) } finally { $reader.Dispose() }
+    $player = [Text.Encoding]::ASCII.GetString($bytes)
+    $stand = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($debug))
+    foreach ($name in 'PerfAutotest','PerfRegression','PerfOverrides','ArmCosts','ReleaseCosts','CopyPlayerLoop') {
+        if (!$stand.Contains($name) -or $player.Contains($name)) { throw "Check the build guards for $name" }
+    }
+}
+finally { $zip.Dispose() }
+
+$id = [Guid]::NewGuid().ToString('N')
+$report = Join-Path $root "ROR-O\obj\PerfAutotest_$id.txt"
+$log = Join-Path $root "ROR-O\obj\Stand_$id.log"
+$valid = @(
+    'ROR-O Dev stand fixture'
+    'generic-ik: 10 ms/frame average, 12 ms/frame 1% (400 frames), max 14. scene=golemplains requested=golemplains gate=off mode=automatic. pass=off. spawned 100, live=100'
+    'generic-ik: 10 ms/frame average, 12 ms/frame 1% (400 frames), max 14. scene=golemplains requested=golemplains gate=on mode=automatic. pass=on. spawned 100, live=100'
+    'generic-ik delta: +0.00 ms/frame average, +0.00 ms/frame 1%'
+    'result=passed'
+)
+$events = @('Startup command cannot be used while cheats are disabled', 'Perf autotest measuring generic-ik.', "Perf autostart finished $id")
+
+function Assert-StandRejected([string]$Expected) {
+    try { & $launcher -Systems generic-ik -Report $report -LogPath $log }
+    catch {
+        if ($_.Exception.Message -like "$Expected*") { return }
+        throw
+    }
+    throw "Invalid report accepted. Expected $Expected"
+}
+
+try {
+    Set-Content -LiteralPath $log -Value $events
+    Set-Content -LiteralPath $report -Value $valid
+    & $launcher -Systems generic-ik -Report $report -LogPath $log
+    foreach ($case in @(
+        @('400 frames', '299 frames', 'Short sample'),
+        @('scene=golemplains', 'scene=title', 'Wrong scene'),
+        @('live=100', 'live=79', 'Insufficient crowd'),
+        @('gate=on', 'gate=off', 'Incomplete off/on'),
+        @('delta:', 'omitted:', 'Incomplete off/on'),
+        @('result=passed', 'result=failed', 'Failed or incomplete')
+    )) {
+        Set-Content -LiteralPath $report -Value ($valid.Replace($case[0], $case[1]))
+        Assert-StandRejected $case[2]
+    }
+    Set-Content -LiteralPath $report -Value $valid
+    Set-Content -LiteralPath $log -Value ($events.Replace($id, 'stale'))
+    Assert-StandRejected 'No completion marker'
+    Set-Content -LiteralPath $log -Value @($events[1], 'scene did not load', $events[2])
+    Assert-StandRejected 'Stand error'
+    Write-Host 'Dev stand package and report checks passed.'
+}
+finally {
+    Remove-Item -LiteralPath $report, $log -ErrorAction SilentlyContinue
+}

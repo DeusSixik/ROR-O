@@ -77,6 +77,12 @@ namespace ROR_O.patches
         private static bool SimulatedPoseEnabled => simulatedPoseEntry != null && simulatedPoseEntry.Value;
 
         internal static ConfigEntry<bool>? Entry => entry;
+#if DEBUG
+        // Dev-only. Report each snapshot switch independently on the stand.
+        internal static bool TestOverlap => OverlapEnabled;
+        internal static bool TestMotorPose => motorPoseEntry?.Value == true;
+        internal static bool TestSimulatedPose => SimulatedPoseEnabled;
+#endif
 
         internal static void Register(RORO plugin)
         {
