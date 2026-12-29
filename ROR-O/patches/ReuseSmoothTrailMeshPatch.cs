@@ -34,6 +34,10 @@ namespace ROR_O.patches
         private static readonly FixedConditionalWeakTable<SmoothTrailMesh, Buffers> BuffersByTrail = new FixedConditionalWeakTable<SmoothTrailMesh, Buffers>();
 
         private static ConfigEntry<bool>? entry;
+#if DEBUG
+        // Dev-only. Report the gate for the stand sample.
+        internal static bool Enabled => entry?.Value == true;
+#endif
         private static UploadTriangles? uploadTriangles;
         private static bool uploadReady;
 

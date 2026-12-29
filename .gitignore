@@ -10,6 +10,7 @@ ROR-O/roro.user.props
 # Build results
 
 [Dd]ebug
+!/ROR-O/debug/
 [Rr]elease
 x64
 [Bb]in

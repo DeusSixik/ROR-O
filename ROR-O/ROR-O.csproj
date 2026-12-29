@@ -20,6 +20,11 @@
         <LookingGlassDll Condition="'$(ReferenceBundleAvailable)' == 'true'">$(ReferenceBundleDir)\LookingGlass.dll</LookingGlassDll>
     </PropertyGroup>
 
+    <!-- Debug is the local dev stand. Never package the scene runner. -->
+    <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+        <Compile Remove="debug/**/*.cs" />
+    </ItemGroup>
+
     <Target Name="GenerateModVersion" BeforeTargets="BeforeBuild;CoreCompile" Condition="'$(RoroPathsReady)' == 'true' Or '$(DesignTimeBuild)' == 'true'">
         <Exec Condition="'$(ModVersion)' == ''"
               Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)version.ps1&quot; -Manifest &quot;$(ProjectDir)manifest.json&quot; -VersionFile &quot;$(ModVersionFile)&quot;"

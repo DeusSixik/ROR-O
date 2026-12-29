@@ -26,6 +26,78 @@ Put the compile-time DLLs in `otherMods/game/`, `otherMods/unity/`, `otherMods/w
 
 Pushing a `version.properties` change to `main` runs GitHub Actions on a GitHub-hosted Windows runner. If the matching `v` tag does not exist, the workflow checks the DLL bundle, builds the mod, creates the tag, and publishes a GitHub Release. A release can also be started from the Actions tab.
 
+## Dev stand (Debug only)
+
+Use a separate mod-manager profile with one installed `ROR-O.dll`, a working BepInEx Doorstop loader and disk logging enabled. Start Steam and close the game. Check the absolute `GameDir` and `ProfileDir` in `ROR-O/roro.user.props`. If you build from the DLL bundle, create that file from `roro.user.props.example` or run the path resolver above.
+
+Build the current checkout each time you switch revisions. From the repository root run
+
+```powershell
+dotnet build ROR-O/ROR-O.csproj -c Debug -p:DeployOnBuild=false
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -CheckOnly
+```
+
+`-CheckOnly` checks the paths, Debug binary, plugin count and system IDs without starting the game. A run temporarily replaces the profile DLL, passes the profile preloader to Doorstop on the command line, then restores the original DLL on exit. It leaves `doorstop_config.ini` alone. The default timeout is 720 seconds. On timeout the launcher stops only the process it started. If the shell itself is terminated, recover the saved DLL from `BepInEx/ROR-O.<run-id>.bak` with the game closed.
+
+To check packaging and the report validator offline, build Debug as above and run
+
+```powershell
+dotnet build ROR-O/ROR-O.csproj -c Release -p:DeployOnBuild=false
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-dev-stand.ps1
+```
+
+The offline tests inspect the DLL inside the ZIP and exercise the validator with synthetic reports and logs. They require neither Steam nor a local game profile when the reference bundle is complete.
+
+### Regression checks for PR #37
+
+Run the checks first on the stand branch based on `main`. Repeat on a disposable local branch that includes the stand and the PR. For example, from the clean stand branch run
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems regression-37
+git fetch origin refs/pull/37/head
+git switch -c test/check-pr-37
+git merge --no-edit FETCH_HEAD
+dotnet build ROR-O/ROR-O.csproj -c Debug -p:DeployOnBuild=false
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems regression-37
+```
+
+The first run should expose the bugs on the unfixed revision. The second should pass all six checks. This suite runs alone at the title screen. It uses temporary objects and synthetic avatar callbacks. It checks the following behavior.
+
+| Check | Expected result |
+| --- | --- |
+| `never-visible-bone`, `never-visible-ik` | Each unseen component skips at least one of two consecutive frames with throttling enabled. |
+| `skipped-bone-pose` | Calling `PreUpdate` on a skipped frame preserves the displaced bone. |
+| `secondary-particles` | Only the previously playing particle system resumes after culling. |
+| `avatar-request` | The request discards the previous texture and delivers the new one to both callbacks. |
+| `radial-cache` | A fresh owner misses, a repeated query hits, a radius change invalidates the entry and the cache uses the project's weak-key cleanup mechanism. |
+
+For end-to-end coverage, also switch users in a real lobby while avatars load and inspect retained objects after repeated radial force destruction and garbage collection. The synthetic checks do not measure Steam latency or prove that the GC reclaimed a particular object.
+
+### Performance runs
+
+Use the same profile, resolution and settings on both revisions. Automatic runs enable cheats, can start a local host, change stages, grant items, make the player invulnerable and spawn a crowd. Use a disposable session. Restart the game before normal play.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems generic-ik,dynamic-bone-throttle,dynamic-bone-jobs,effect-cull
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems sphere-search -TimeoutSec 900
+```
+
+Use comma-separated IDs from [the catalog](ROR-O/debug/PerfAutotestCatalog.cs). The queue runs in catalog order. Rows with an `IsOn` reader and an `Apply` override compare off and on against the same load. Overrides live in memory and clear on completion, failure or stop. Rows without switches record one sample. Stage-load rows for the same scene share a capture and identify its source. To compare startup settings, repeat the load with a separate configuration. A local run cannot exercise a remote Steam peer.
+
+For interactive use with a deployed Debug DLL, press **F8** to select rows. **Automatic** requires an offline start. **Semi-automatic** leaves travel and load to you. Follow the prompt and press **F9** to sample. A selected stage load can also start recording on scene arrival. **F10** stops the queue. Legacy Debug launches can still read a one-shot `BepInEx/PerfAutotest/autostart.txt` with one ID per line.
+
+### Reading results
+
+The launcher prints the exact path under `BepInEx/PerfAutotest/PerfAutotest_<run-id>.txt`. Keep a copy of `BepInEx/LogOutput.log` before launching the next run. A failed or incomplete run exits nonzero. Recheck a saved report without starting the game using the original system list and `-Report "path\to\PerfAutotest_<run-id>.txt"`. Add `-LogPath "path\to\LogOutput.log"` to verify the matching completion marker and check for rejected commands during measurement.
+
+- Verify the actual `scene`, requested stage, gate and load. Live automatic samples target 400 frames and require at least 300. If 18 seconds elapse first, sampling continues until the minimum is reached. The safety timeout is 120 seconds per pass including warmup.
+- Heavy loads target 100 bodies and require at least 80 live bodies at the end of each sample. The IK, bone, damage-number and effect workloads disable AI on their spawned crowd to limit extra combat and summons. Look for `crowd-ai=off` when comparing reports. Normal stage spawns can still change.
+- For comparisons, require both `pass=off` and `pass=on`, distinct gates and a `delta` row. Times are milliseconds per frame. The `1%` column is p99 frame time. Delta is on minus off, so a negative delta means less time. A near-zero delta is inconclusive.
+- `buckets`, `probes` and `shift` show where time and call counts changed. A completed timing sample alone does not demonstrate a functional fix.
+- The launcher warns separately about errors anywhere in the game log, including during startup or shutdown. Check the stack traces before drawing conclusions from the timings.
+
+Keep all stand sources under `ROR-O/debug/` and guard every integration point with `#if DEBUG` and a Dev-only comment. Add a catalog row, representative load and validation for each new comparison. Release excludes the directory and packages only the player plugin, manifest, icon and README. Build Release with `-p:DeployOnBuild=false` when checking the package beside a dev profile.
+
 ## Contributing
 
 Issues and pull requests are welcome. People who help that way are listed in the README.
