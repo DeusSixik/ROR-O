@@ -68,7 +68,7 @@ namespace ROR_O.patches
                 return true;
             }
 
-            if (currentFrame - state.LastVisibleFrame <= ROROConfig.GenericIkRecentlyVisibleGraceFrames)
+            if (currentFrame <= state.LastVisibleFrame + ROROConfig.GenericIkRecentlyVisibleGraceFrames)
             {
                 return true;
             }

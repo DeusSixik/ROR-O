@@ -10,6 +10,8 @@ namespace ROR_O.patches
         private sealed class DynamicBoneState
         {
             public int LastVisibleFrame = int.MinValue;
+            public int DecidedFrame = int.MinValue;
+            public bool Simulate;
         }
 
         private static readonly Type? DynamicBoneType = AccessTools.TypeByName("DynamicBone");
@@ -25,6 +27,7 @@ namespace ROR_O.patches
         private static int cachedCameraFrame = int.MinValue;
         private static Camera? cachedMainCamera;
 
+        // PreUpdate and LateUpdate have to agree on the frame, so it is decided once. The camera moves in between.
         internal static bool ShouldSimulate(Component __instance)
         {
             if (!__instance)
@@ -32,6 +35,19 @@ namespace ROR_O.patches
                 return true;
             }
 
+            DynamicBoneState state = StateByBone.GetOrCreateValue(__instance);
+            int currentFrame = Time.frameCount;
+            if (state.DecidedFrame != currentFrame)
+            {
+                state.DecidedFrame = currentFrame;
+                state.Simulate = Decide(__instance, state, currentFrame);
+            }
+
+            return state.Simulate;
+        }
+
+        private static bool Decide(Component __instance, DynamicBoneState state, int currentFrame)
+        {
             if (__instance is Behaviour behaviour && !behaviour.isActiveAndEnabled)
             {
                 return true;
@@ -54,8 +70,6 @@ namespace ROR_O.patches
             int visibleMidInterval = Mathf.Max(1, ROROConfig.DynamicBoneVisibleMidUpdateInterval);
             int visibleFarInterval = Mathf.Max(visibleMidInterval, ROROConfig.DynamicBoneVisibleFarUpdateInterval);
             int visibleInterval = 1;
-            int currentFrame = Time.frameCount;
-            DynamicBoneState state = StateByBone.GetOrCreateValue(__instance);
 
             if (AnyRendererVisible(renderers))
             {
@@ -80,7 +94,7 @@ namespace ROR_O.patches
                     }
                 }
             }
-            else if (currentFrame - state.LastVisibleFrame <= ROROConfig.DynamicBoneRecentlyVisibleGraceFrames)
+            else if (currentFrame <= state.LastVisibleFrame + ROROConfig.DynamicBoneRecentlyVisibleGraceFrames)
             {
                 return true;
             }
