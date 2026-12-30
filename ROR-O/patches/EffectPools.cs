@@ -678,7 +678,7 @@ namespace ROR_O
                 return true;
             }
 
-            if (activeParked >= EffectRuntime.ActiveParkLimit && !ReleaseColderPark(spawns))
+            if (EffectRuntime.ActiveParkLimit == 0 || (activeParked >= EffectRuntime.ActiveParkLimit && !ReleaseColderPark(spawns)))
             {
                 parkCap++;
                 return true;
@@ -723,37 +723,41 @@ namespace ROR_O
                 && inReturnObject.gameObject.activeSelf
                 && Parked.TryGetValue(inReturnObject, out ParkedCopy? parked) && parked != null && parked.Hidden)
             {
-                activeParked++;
                 parked.Counted = true;
                 parked.HotSpawns = spawns;
                 parkKept++;
                 if (!activeParkList.Contains(inReturnObject))
                 {
                     activeParkList.Add(inReturnObject);
+                    activeParked = activeParkList.Count;
                 }
             }
 
             return false;
         }
 
-        // The cap is full of copies that have already spawned twice. A hotter effect takes
-        // the slot: the colder copy is deactivated once, and the shots that keep coming
-        // stay active. SetActive here can re-enter the return, which must take the game's path.
+        internal static void TrimActiveCopies(int limit)
+        {
+            // Retire at most one hierarchy per frame after a live reduction of the cap.
+            if (activeParked > limit)
+            {
+                ReleaseColderPark(int.MaxValue);
+            }
+        }
+
         private static bool ReleaseColderPark(int spawns)
         {
             int coldest = -1;
             int coldCount = int.MaxValue;
-            for (int i = activeParkList.Count - 1; i >= 0; i--)
+            // Compact before choosing by index. Removing an earlier destroyed copy cannot
+            // invalidate a candidate we already selected.
+            for (int i = 0; i < activeParkList.Count;)
             {
                 EffectManagerHelper helper = activeParkList[i];
-                if (!helper)
+                if (!helper || !Parked.TryGetValue(helper, out ParkedCopy? parked) || parked == null || !parked.Counted)
                 {
                     activeParkList.RemoveAt(i);
-                    continue;
-                }
-
-                if (!Parked.TryGetValue(helper, out ParkedCopy? parked) || parked == null || !parked.Counted)
-                {
+                    activeParked = activeParkList.Count;
                     continue;
                 }
 
@@ -762,6 +766,8 @@ namespace ROR_O
                     coldCount = parked.HotSpawns;
                     coldest = i;
                 }
+
+                i++;
             }
 
             if (coldest < 0 || coldCount >= spawns)

@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Reflection;
 using BepInEx.Configuration;
 using UnityEngine;
 
 namespace ROR_O
 {
-    internal static class SettingsProfiles
+    internal static partial class SettingsProfiles
     {
         internal enum Profile
         {
@@ -19,12 +18,11 @@ namespace ROR_O
 
         private static int suppress;
         private static Group? current;
-        private static readonly Dictionary<string, Group> finished = new Dictionary<string, Group>();
 
         private sealed class Group
         {
-            public string Section = "";
-            public bool Existed;
+            public Action<ConfigEntryBase?>? Normalize;
+            public bool Adjusted;
             public ConfigEntry<Profile> ProfileEntry = null!;
             public readonly List<Option> Options = new List<Option>();
         }
@@ -53,6 +51,23 @@ namespace ROR_O
             }
         }
 
+        // Consume old checkboxes in memory. The next normal config save writes their replacements.
+        internal static bool TakeFlag(ConfigFile config, string section, string key, bool fallback = false)
+        {
+            bool save = config.SaveOnConfigSet;
+            config.SaveOnConfigSet = false;
+            try
+            {
+                ConfigEntry<bool> legacy = config.Bind(section, key, fallback, "Migrated setting");
+                config.Remove(legacy.Definition);
+                return legacy.Value;
+            }
+            finally
+            {
+                config.SaveOnConfigSet = save;
+            }
+        }
+
         public static ConfigEntry<Profile> Begin(ConfigFile config, string section, string? description = null)
         {
             if (current != null)
@@ -60,11 +75,8 @@ namespace ROR_O
                 throw new InvalidOperationException("A settings profile group is already being built.");
             }
 
-            bool existed = HasKey(config.ConfigFilePath, section, "Profile");
             current = new Group
             {
-                Section = section,
-                Existed = existed,
                 ProfileEntry = config.Bind(
                     section,
                     "Profile",
@@ -89,59 +101,70 @@ namespace ROR_O
             AddCore(entry, lossless, performance, potato);
         }
 
-        // A later feature can join a group that has already been closed, without editing the shared setup.
-        public static void AddLate(string section, ConfigEntry<bool>? entry, bool lossless, bool performance, bool potato)
+        // The edited value wins. Reflect any necessary changes to dependent sliders in
+        // the config and the open menu, instead of silently clamping at the point of use.
+        internal static void Ordered(int gap, params ConfigEntryBase[] entries)
         {
-            if (entry == null || !finished.TryGetValue(section, out Group group))
+            if (current == null)
             {
-                return;
+                throw new InvalidOperationException("No settings profile group is being built.");
             }
 
-            var option = new Option
+            Group group = current;
+            group.Normalize += edited =>
             {
-                Entry = entry,
-                Lossless = lossless,
-                Performance = performance,
-                Potato = potato,
-                Subscribe = handler => entry.SettingChanged += handler
-            };
-            group.Options.Add(option);
-            option.Subscribe((_, __) =>
-            {
-                if (suppress > 0)
+                int index = edited == null ? 0 : Array.IndexOf(entries, edited);
+                if (index < 0)
                 {
                     return;
                 }
 
-                Profile detected = Detect(group);
-                if (group.ProfileEntry.Value != detected)
+                for (int i = index - 1; i >= 0; i--)
                 {
-                    AssignProfile(group, detected);
+                    group.Adjusted |= Limit(entries[i], Convert.ToDouble(entries[i + 1].BoxedValue) - gap, true);
                 }
-            });
 
-            if (group.ProfileEntry.Value == Profile.Custom)
+                for (int i = index + 1; i < entries.Length; i++)
+                {
+                    group.Adjusted |= Limit(entries[i], Convert.ToDouble(entries[i - 1].BoxedValue) + gap, false);
+                }
+            };
+        }
+
+        private static bool Limit(ConfigEntryBase entry, double limit, bool upper)
+        {
+            double value = Convert.ToDouble(entry.BoxedValue);
+            if (upper ? value > limit : value < limit)
             {
-                return;
+                Assign(entry, Convert.ChangeType(limit, entry.SettingType));
+                return true;
             }
 
-            suppress++;
-            try
-            {
-                Assign(option.Entry, option.For(group.ProfileEntry.Value));
-            }
-            finally
-            {
-                suppress--;
-            }
+            return false;
+        }
+
+        internal static ConfigDescription Range<T>(string description, T min, T max) where T : IComparable
+        {
+            return new ConfigDescription(description, new AcceptableValueRange<T>(min, max));
         }
 
         public static void End()
         {
             Group group = current ?? throw new InvalidOperationException("No settings profile group is being built.");
             current = null;
-            finished[group.Section] = group;
-            Sync(group);
+#if DEBUG
+            // Dev-only. Inspect the same groups used by the actual controls.
+            groups.Add(group);
+#endif
+            if (group.ProfileEntry.Value == Profile.Custom)
+            {
+                group.Normalize?.Invoke(null);
+                AssignProfile(group, Detect(group));
+            }
+            else
+            {
+                Apply(group, group.ProfileEntry.Value);
+            }
 
             group.ProfileEntry.SettingChanged += (_, __) =>
             {
@@ -163,10 +186,25 @@ namespace ROR_O
                         return;
                     }
 
+                    suppress++;
+                    try
+                    {
+                        group.Adjusted = false;
+                        group.Normalize?.Invoke(captured.Entry);
+                    }
+                    finally
+                    {
+                        suppress--;
+                    }
+
                     Profile detected = Detect(group);
                     if (group.ProfileEntry.Value != detected)
                     {
                         AssignProfile(group, detected);
+                    }
+                    else if (group.Adjusted)
+                    {
+                        RefreshOpenControls();
                     }
                 });
             }
@@ -187,17 +225,6 @@ namespace ROR_O
                 Potato = potato,
                 Subscribe = handler => entry.SettingChanged += handler
             });
-        }
-
-        private static void Sync(Group group)
-        {
-            if (!group.Existed || group.ProfileEntry.Value == Profile.Custom)
-            {
-                AssignProfile(group, Detect(group));
-                return;
-            }
-
-            Apply(group, group.ProfileEntry.Value);
         }
 
         private static void Apply(Group group, Profile profile)
@@ -347,38 +374,6 @@ namespace ROR_O
             }
 
             return Equals(current, expected);
-        }
-
-        private static bool HasKey(string? path, string section, string key)
-        {
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-            {
-                return false;
-            }
-
-            bool inSection = false;
-            foreach (string raw in File.ReadLines(path))
-            {
-                string line = raw.Trim();
-                if (line.Length >= 2 && line[0] == '[' && line[line.Length - 1] == ']')
-                {
-                    inSection = string.Equals(line.Substring(1, line.Length - 2), section, StringComparison.Ordinal);
-                    continue;
-                }
-
-                if (!inSection || line.Length == 0 || line[0] == '#')
-                {
-                    continue;
-                }
-
-                int separator = line.IndexOf('=');
-                if (separator > 0 && string.Equals(line.Substring(0, separator).Trim(), key, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
     }
 }

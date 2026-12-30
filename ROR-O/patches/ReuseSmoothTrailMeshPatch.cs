@@ -1,64 +1,52 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using BepInEx.Configuration;
 using HarmonyLib;
 using RoR2;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace ROR_O.patches
 {
     [HarmonyPatch(typeof(SmoothTrailMesh), "GenerateMesh")]
     internal static class ReuseSmoothTrailMeshPatch
     {
-        private delegate void UploadTriangles(
-            Mesh mesh,
-            int submesh,
-            IndexFormat indicesFormat,
-            Array triangles,
-            int trianglesArrayLength,
-            int start,
-            int length,
-            bool calculateBounds,
-            int baseVertex);
-
         private sealed class Buffers
         {
             public Vector3[] Vertices = Array.Empty<Vector3>();
             public Vector2[] Uvs = Array.Empty<Vector2>();
             public Color[] Colors = Array.Empty<Color>();
             public int[] Indices = Array.Empty<int>();
+            public int Segments;
         }
 
         private static readonly FixedConditionalWeakTable<SmoothTrailMesh, Buffers> BuffersByTrail = new FixedConditionalWeakTable<SmoothTrailMesh, Buffers>();
 
         private static ConfigEntry<bool>? entry;
+        internal static bool Enabled =>
 #if DEBUG
-        // Dev-only. Report the gate for the stand sample.
-        internal static bool Enabled => entry?.Value == true;
+            // Dev-only. Compare the same trail without writing the profile.
+            PerfOverrides.Trail ??
 #endif
-        private static UploadTriangles? uploadTriangles;
-        private static bool uploadReady;
+            entry?.Value == true;
 
         internal static void Register(RORO plugin)
         {
+            bool previous = SettingsProfiles.TakeFlag(plugin.Config, "Network", "Experimental Trail Mesh Buffers", true);
             entry = plugin.Config.Bind(
-                "Network",
-                "Experimental Trail Mesh Buffers",
-                false,
-                "Experimental. SmoothTrailMesh.LateUpdate is in PreLateUpdate, the late window. "
-                    + "On, that rebuild keeps buffers on the trail and uploads only the used range. "
-                    + "Off runs the vanilla rebuild again. Off by default.");
+                "Effects",
+                "Reuse Trail Mesh Buffers",
+                previous,
+                "Reuses the vertex, UV, color and index arrays for each trail. The mesh contains only the current points. "
+                    + "Turn off to compare with the original trail renderer.");
             RiskOfOptionsIntegration.Hold(new RiskOfOptionsCatalog
             {
-                EnableExperimentalTrailMeshBuffers = entry,
+                ReuseTrailMeshBuffers = entry,
             });
         }
 
         private static bool Prefix(SmoothTrailMesh __instance)
         {
-            if (entry == null || !entry.Value || !PrepareUpload())
+            if (!Enabled)
             {
                 return true;
             }
@@ -73,9 +61,10 @@ namespace ROR_O.patches
             int pointCount = points.Count;
             int vertexCount = pointCount * 2;
             int indexCount = (pointCount - 1) * 6;
-            if (pointCount <= 0 || vertexCount <= 0 || indexCount < 0)
+            if (pointCount == 0)
             {
-                return true;
+                mesh.Clear();
+                return false;
             }
 
             Buffers buffers = BuffersByTrail.GetOrCreateValue(__instance);
@@ -87,11 +76,11 @@ namespace ROR_O.patches
                 return true;
             }
 
-            Array.Clear(buffers.Colors, 0, vertexCount);
+            // Only the first vertex of each pair is colored. Even indices are overwritten, odd ones remain zero.
             bool fadeVertexAlpha = __instance.fadeVertexAlpha;
             float newest = Time.time;
             float span = newest - points.Peek().time;
-            float invSpan = 1f / span;
+            float invSpan = span > 0f ? 1f / span : 0f;
             int vertex = 0;
             foreach (SmoothTrailMesh.Point point in points)
             {
@@ -105,10 +94,11 @@ namespace ROR_O.patches
                 vertex++;
             }
 
-            int cursor = 0;
-            int vertexIndex = 0;
+            // Segment topology is fixed. Growing the buffer preserves the previous prefix.
+            int cursor = buffers.Segments * 6;
+            int vertexIndex = buffers.Segments * 2;
             int segments = pointCount - 1;
-            for (int segment = 0; segment < segments; segment++)
+            for (int segment = buffers.Segments; segment < segments; segment++)
             {
                 buffers.Indices[cursor] = vertexIndex;
                 buffers.Indices[cursor + 1] = vertexIndex + 1;
@@ -120,43 +110,21 @@ namespace ROR_O.patches
                 vertexIndex += 2;
             }
 
-            int[] indices = indexCount == 0 ? Array.Empty<int>() : buffers.Indices;
+            buffers.Segments = Math.Max(buffers.Segments, segments);
             mesh.Clear();
             mesh.SetVertices(buffers.Vertices, 0, vertexCount);
             mesh.SetUVs(0, buffers.Uvs, 0, vertexCount);
             // Used length, not the buffer length. The whole array would upload the spare tail.
-            uploadTriangles!(mesh, -1, IndexFormat.UInt32, indices, indices.Length, 0, indexCount, true, 0);
+            if (mesh.subMeshCount != 1)
+            {
+                mesh.subMeshCount = 1;
+            }
+
+            mesh.SetTriangles(buffers.Indices, 0, indexCount, 0, false);
             mesh.SetColors(buffers.Colors, 0, vertexCount);
             mesh.RecalculateBounds();
             mesh.UploadMeshData(false);
             return false;
-        }
-
-        private static bool PrepareUpload()
-        {
-            if (uploadReady)
-            {
-                return uploadTriangles != null;
-            }
-
-            uploadReady = true;
-            MethodInfo? method = AccessTools.Method(typeof(Mesh), "SetTrianglesImpl");
-            if (method == null)
-            {
-                RORO.GlobalLogger?.LogWarning("Trail mesh buffers stay on the vanilla rebuild: SetTrianglesImpl was not found.");
-                return false;
-            }
-
-            try
-            {
-                uploadTriangles = AccessTools.MethodDelegate<UploadTriangles>(method);
-                return true;
-            }
-            catch (Exception exception)
-            {
-                RORO.GlobalLogger?.LogWarning("Trail mesh buffers stay on the vanilla rebuild: " + exception.Message);
-                return false;
-            }
         }
 
         private static bool Grow<T>(ref T[] buffer, int needed)
@@ -177,7 +145,7 @@ namespace ROR_O.patches
                 size *= 2;
             }
 
-            buffer = new T[size];
+            Array.Resize(ref buffer, size);
             return true;
         }
     }

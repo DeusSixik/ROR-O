@@ -14,11 +14,14 @@ namespace ROR_O
         internal static bool? Jobs;
         internal static bool? Ik;
         internal static bool? Cull;
+        internal static bool? Trail;
+        internal static bool? Unet;
         internal static bool VanillaAnimator;
 
         internal static void Reset()
         {
-            Bones = Jobs = Ik = Cull = null;
+            PerfExperimentChecks.ReleaseSamples();
+            Bones = Jobs = Ik = Cull = Trail = Unet = null;
             VanillaAnimator = false;
         }
     }
@@ -80,6 +83,16 @@ namespace ROR_O
     {
         internal static readonly PerfSystem[] Systems =
         {
+            Row(
+                "settings-profiles",
+                "Settings profiles",
+                "Checks presets, manual edits, slider ordering and restoration in memory.",
+                "ROR-O/SettingsProfiles.cs",
+                "title",
+                "title",
+                "Automatic only. Verifies all five profile groups before sampling the menu.",
+                PerfSampleKind.Live,
+                NotToggleable),
             Row(
                 "ui-text-style",
                 "UI text style",
@@ -203,6 +216,16 @@ namespace ROR_O
                 PerfSampleKind.Live,
                 NotToggleable),
             Row(
+                "effect-checks",
+                "Effect warmup checks",
+                "Verifies a partially populated pool, the copy budget and one hidden shader render.",
+                "ROR-O/EffectRuntime.cs",
+                "golemplains",
+                "Titanic Plains (golemplains)",
+                "Automatic runs perform the checks before sampling. This is a functional test.",
+                PerfSampleKind.Live,
+                NotToggleable),
+            Row(
                 "parallel-snapshots",
                 "Parallel snapshots",
                 "Reads poses due for a snapshot on worker threads once a step has at least 32 poses.",
@@ -219,7 +242,7 @@ namespace ROR_O
                 "ROR-O/patches/ParallelSnapshotGather.cs",
                 "golemplains",
                 "Titanic Plains (golemplains)",
-                "Same crowd as parallel snapshots. Overlap does nothing unless parallel snapshots are also on.",
+                "Select Overlap in Experimental Snapshot Reads. Only batches of at least 32 transforms schedule a job.",
                 PerfSampleKind.Live,
                 () => OnOff(ParallelSnapshotGather.TestOverlap)),
             Row(
@@ -229,7 +252,7 @@ namespace ROR_O
                 "ROR-O/patches/ParallelSnapshotGather.cs",
                 "golemplains",
                 "Titanic Plains (golemplains)",
-                "Move several simulating bodies. The experimental motor-pose switch defaults off.",
+                "Select Motor in Experimental Character Pose. Use a remote client to check motion.",
                 PerfSampleKind.Live,
                 () => OnOff(ParallelSnapshotGather.TestMotorPose)),
             Row(
@@ -239,7 +262,7 @@ namespace ROR_O
                 "ROR-O/patches/ParallelSnapshotGather.cs",
                 "golemplains",
                 "Titanic Plains (golemplains)",
-                "Move several simulating bodies. The experimental simulated-pose switch defaults off.",
+                "Select Simulated in Experimental Character Pose. Use a remote client to check motion.",
                 PerfSampleKind.Live,
                 () => OnOff(ParallelSnapshotGather.TestSimulatedPose)),
             Row(
@@ -249,9 +272,11 @@ namespace ROR_O
                 "ROR-O/patches/ReuseSmoothTrailMeshPatch.cs",
                 "golemplains",
                 "Titanic Plains (golemplains)",
-                "Fire projectiles that leave a trail. The experimental buffer switch defaults off.",
+                "Automatic runs rebuild a 32-point trail 32 times per frame. For manual checks fire a projectile with a trail.",
                 PerfSampleKind.Live,
-                () => OnOff(ReuseSmoothTrailMeshPatch.Enabled)),
+                () => OnOff(ReuseSmoothTrailMeshPatch.Enabled),
+                () => ReuseSmoothTrailMeshPatch.Enabled,
+                on => PerfOverrides.Trail = on),
             Row(
                 "skip-clean-unet",
                 "Skip clean UNet update",
@@ -261,7 +286,9 @@ namespace ROR_O
                 "Titanic Plains (golemplains)",
                 "Stand in a run with many network identities. The experimental switch defaults off.",
                 PerfSampleKind.Live,
-                () => OnOff(SkipCleanUNetUpdatePatch.Enabled)),
+                () => OnOff(SkipCleanUNetUpdatePatch.Enabled),
+                () => SkipCleanUNetUpdatePatch.Enabled,
+                on => PerfOverrides.Unet = on),
             Row(
                 "chat-box",
                 "Chat box",
@@ -395,6 +422,18 @@ namespace ROR_O
                 PerfSampleKind.Live,
                 NotToggleable),
             Row(
+                "effect-cull",
+                "Effect cull",
+                "Disables secondary particles and optional lights on distant or off-screen effects.",
+                "ROR-O/EffectRuntime.cs",
+                "golemplains",
+                "Titanic Plains (golemplains)",
+                "Stack effects, then look away or walk off. The gate is Cull Secondary Effects.",
+                PerfSampleKind.Live,
+                () => OnOff(CullEnabled()),
+                CullEnabled,
+                on => PerfOverrides.Cull = on),
+            Row(
                 "damage-numbers",
                 "Damage numbers",
                 "Drops ordinary damage numbers once the particle and spawn caps are hot. Crits and marked colors stay.",
@@ -438,18 +477,6 @@ namespace ROR_O
                 "Fight so effects spawn more than once. Parking runs only while Keep Effect Pools is on.",
                 PerfSampleKind.Live,
                 () => OnOff(EffectRuntime.KeepPools)),
-            Row(
-                "effect-cull",
-                "Effect cull",
-                "Disables secondary particles and optional lights on distant or off-screen effects.",
-                "ROR-O/EffectRuntime.cs",
-                "shipgraveyard",
-                "Siren's Call (shipgraveyard)",
-                "Stack effects, then look away or walk off. The gate is Cull Secondary Effects.",
-                PerfSampleKind.Live,
-                () => OnOff(CullEnabled()),
-                CullEnabled,
-                on => PerfOverrides.Cull = on),
             Row(
                 "ui-utility",
                 "HUD utility hotspots",

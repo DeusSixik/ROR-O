@@ -33,7 +33,8 @@ These optimizations preserve normal update behavior for characters that are visi
 
 - Monster assets, including boss assets, are prepared ahead of time across multiple frames instead of doing all preparation at once.
 - Distant or off-screen effects can have their secondary particles and optional lights disabled.
-- The main effect continues running; only its optional visual components are affected.
+- The main effect continues running. Only its optional visual components are affected.
+- **Reuse Trail Mesh Buffers** keeps arrays for the lifetime of each trail. It is enabled by default and can be switched independently of the Effects preset.
 - Several effect-spawning operations reuse existing data and references to avoid unnecessary repeated work.
 
 Effect prewarming and additional pool-retention options are available but are not enabled in a fresh configuration by default.
@@ -87,9 +88,29 @@ Several optimization categories provide presets:
 - **Potato** — more aggressive optimizations, which may reduce visual updates.
 - **Custom** — allows individual settings to be configured.
 
-A fresh configuration uses Performance for Damage Numbers, Dynamic Bones, Generic IK, and Spawns. Effects uses Custom, with secondary effect culling enabled and effect prewarming and pool-retention options disabled.
+A fresh installation starts on **Performance** in all five categories. Selecting a preset applies its settings immediately. A manual edit selects **Custom** unless the resulting values match another preset. For manual file edits set the section's Profile to Custom as well. The cap sliders keep the three thresholds in ascending order.
 
-Some additional options are experimental and disabled by default.
+| Category | Lossless | Performance | Potato |
+| --- | --- | --- | --- |
+| Damage Numbers | Show every hit | Sample ordinary hits under load | Sample earlier, including ordinary critical hits |
+| Dynamic Bones | Every visible frame | Every 2nd frame from 18 m, every 4th from 40 m | Every 3rd frame from 12 m, every 8th from 22 m |
+| Generic IK | Every 2nd offscreen frame after 20 frames | Every 4th after 4 frames | Every 15th after 1 frame |
+| Spawns | Include bosses, wait out long frames | Include bosses, continue after long frames | Skip extra boss preloads, wait out long frames |
+| Effects | Keep secondary effects | Cull offscreen or beyond 55 m | Cull offscreen or beyond 30 m |
+
+None of these presets forces extra effect pools, active copies or shader draws. **Warm Peak Copies** limits prebuilt copies for each observed effect. Zero only preloads prefabs and 20 replaces the old full-peak checkbox. **Active Parked Copies** limits how many hot copies can stay active across pools.
+
+**Warm Effect Shaders** is experimental and requires **Warm Effect Prefabs**. It submits hidden draws that cost CPU time. A draw can complete without compiling a new shader variant, so this stays off by default.
+
+Older files can contain unused `Custom ...` keys and effect limits such as `Warm Instances` and `Asset Loads Per Frame`. Edit the current settings in Risk of Options. **Warmup Pace** controls per-frame work for both effect and stage prewarming.
+
+### Multiplayer experiments
+
+For a first run use **Immediate** snapshot reads and **Transform** character poses. Leave **Skip Clean UNet Update** off. Old experimental choices migrate on upgrade, so an existing configuration may differ from these defaults.
+
+- **Experimental Snapshot Reads** combines the parallel and overlap switches. Parallel batches transform reads at the end of fixed scripts. Overlap postpones the wait until just before physics. Scheduling jobs can cost more than reading the transforms directly.
+- **Experimental Character Pose** selects one position source. Motor reads the position stored by the character motor. Simulated can send a position one physics step ahead of the interpolated pose. Both can miss later transform writes.
+- **Experimental Skip Clean UNet Update** skips a network identity when all its sync bits are clear. Leave it off when testing other mods that change network serialization.
 
 If Risk of Options is installed, ROR-O settings are available through its configuration menu.
 

@@ -15,10 +15,12 @@ namespace ROR_O.patches
             AccessTools.FieldRefAccess<NetworkBehaviour, uint>("m_SyncVarDirtyBits");
 
         private static ConfigEntry<bool>? entry;
+        internal static bool Enabled =>
 #if DEBUG
-        // Dev-only. Report the gate for the stand sample.
-        internal static bool Enabled => entry?.Value == true;
+            // Dev-only. Switch the hot path in memory for the same crowd.
+            PerfOverrides.Unet ??
 #endif
+            entry?.Value == true;
 
         internal static void Register(RORO plugin)
         {
@@ -38,7 +40,7 @@ namespace ROR_O.patches
 
         private static bool Prefix(NetworkIdentity __instance)
         {
-            if (entry == null || !entry.Value)
+            if (!Enabled)
             {
                 return true;
             }
@@ -52,7 +54,7 @@ namespace ROR_O.patches
             for (int i = 0; i < behaviours.Length; i++)
             {
                 NetworkBehaviour behaviour = behaviours[i];
-                if (behaviour == null || SyncVarDirtyBits(behaviour) != 0)
+                if (ReferenceEquals(behaviour, null) || SyncVarDirtyBits(behaviour) != 0)
                 {
                     return true;
                 }

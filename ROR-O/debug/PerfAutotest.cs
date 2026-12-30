@@ -189,6 +189,17 @@ namespace ROR_O
 
                 if (PerfAutotestLoad.Ready)
                 {
+                    try
+                    {
+                        PerfExperimentChecks.Run(active!.Id, writer!);
+                    }
+                    catch (Exception exception)
+                    {
+                        RORO.GlobalLogger?.LogError(exception);
+                        EndRun("experiment check failed: " + exception.Message);
+                        return;
+                    }
+
                     note = active?.Apply != null
                         ? "pass=off. " + PerfAutotestLoad.Note
                         : PerfAutotestLoad.Note;
@@ -569,6 +580,8 @@ namespace ROR_O
         {
             string id = active?.Id ?? "stand";
             bool quit = autostart;
+            bool leaveHost = quit && automatic && active != null && isActiveAndEnabled
+                && UnityEngine.Networking.NetworkServer.active;
             autostart = false;
             phase = Phase.Idle;
             recording = false;
@@ -579,7 +592,7 @@ namespace ROR_O
             PerfRegression.Cleanup();
             try
             {
-                PerfAutotestLoad.Stop();
+                PerfAutotestLoad.Stop(leaveHost);
             }
             catch (Exception error)
             {
@@ -608,9 +621,31 @@ namespace ROR_O
                 if (quit)
                 {
                     RORO.GlobalLogger?.LogInfo((failure == null ? "Perf autostart finished " : "Perf autostart failed ") + reportId);
-                    Application.Quit();
+                    if (leaveHost)
+                    {
+                        StartCoroutine(QuitAfterDisconnect());
+                    }
+                    else
+                    {
+                        Application.Quit();
+                    }
                 }
             }
+        }
+
+        // Terminating Wwise on the same frame as destroying a crowd can crash inside
+        // AkCallbackManager.PostCallbacks. Let the normal disconnect finish first.
+        private static System.Collections.IEnumerator QuitAfterDisconnect()
+        {
+            float deadline = Time.realtimeSinceStartup + 20f;
+            while (Time.realtimeSinceStartup < deadline
+                && (UnityEngine.Networking.NetworkServer.active || Run.instance || SceneManager.GetActiveScene().name != "title"))
+            {
+                yield return null;
+            }
+
+            yield return new WaitForSecondsRealtime(2f);
+            Application.Quit();
         }
 
         private static void SetArmed(bool armed)
@@ -771,6 +806,18 @@ namespace ROR_O
             {
                 EndRun("gate did not switch for " + note);
                 return;
+            }
+
+            if (comparing && active.Id == "effect-cull")
+            {
+                int playing = PerfExperimentChecks.PlayingParticles();
+                int total = PerfExperimentChecks.ParticleCount;
+                note += $", distant particles playing={playing}/{total}";
+                if (playing != (comparePass == 0 ? total : 0))
+                {
+                    EndRun("secondary particle state mismatch: " + note);
+                    return;
+                }
             }
 
             Stats(out float average, out float p99, out float max);

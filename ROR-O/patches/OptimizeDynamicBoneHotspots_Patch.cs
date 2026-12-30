@@ -48,7 +48,7 @@ namespace ROR_O.patches
 
         private static bool Decide(Component __instance, DynamicBoneState state, int currentFrame)
         {
-            if (__instance is Behaviour behaviour && !behaviour.isActiveAndEnabled)
+            if (!ROROConfig.EnableDynamicBoneInvisibleThrottling || (__instance is Behaviour behaviour && !behaviour.isActiveAndEnabled))
             {
                 return true;
             }
@@ -61,7 +61,7 @@ namespace ROR_O.patches
             }
 
             Renderer[]? renderers = ResolveRenderers(__instance);
-            if (!ROROConfig.EnableDynamicBoneInvisibleThrottling || renderers == null || renderers.Length == 0)
+            if (renderers == null || renderers.Length == 0)
             {
                 return true;
             }
@@ -74,6 +74,11 @@ namespace ROR_O.patches
             if (AnyRendererVisible(renderers))
             {
                 state.LastVisibleFrame = currentFrame;
+
+                if (visibleFarInterval == 1)
+                {
+                    return true;
+                }
 
                 Camera? camera = GetMainCamera();
                 if (camera != null)

@@ -69,6 +69,7 @@ namespace ROR_O
         private static int eliteDisplays;
         private static int missing;
         private static int longSkips;
+        private static float lastAttempt;
         private static bool sceneHold;
         private static float lastMs;
         private static float maxMs;
@@ -129,8 +130,8 @@ namespace ROR_O
 
             Profile = SettingsProfiles.Begin(config, section, OptionCopy.SpawnProfile);
             SettingsProfiles.Add(enable, true, true, true);
-            SettingsProfiles.Add(warmBosses, true, true, true);
-            SettingsProfiles.Add(skipLongFrames, true, false, false);
+            SettingsProfiles.Add(warmBosses, true, true, false);
+            SettingsProfiles.Add(skipLongFrames, true, false, true);
             SettingsProfiles.End();
         }
 
@@ -228,6 +229,7 @@ namespace ROR_O
             eliteDisplays = 0;
             missing = 0;
             longSkips = 0;
+            lastAttempt = Time.unscaledTime;
             sceneHold = false;
             lastMs = 0f;
             maxMs = 0f;
@@ -264,13 +266,16 @@ namespace ROR_O
             // Registration waits until that read is done, and never on the frame that started it.
             bool loading = LoadingPhase.IsLoading;
             sceneHold = loading && pending.Count > 0;
-            if (!loading && skipLongFrames?.Value == true && Time.unscaledDeltaTime > HitchFrameSeconds)
+            // A machine below 30 FPS must still make progress.
+            bool longFrame = !loading && skipLongFrames?.Value == true && Time.unscaledDeltaTime > HitchFrameSeconds;
+            if (longFrame && Time.unscaledTime - lastAttempt < 0.5f)
             {
                 longSkips++;
                 return;
             }
 
-            int budget = WarmPaceSettings.MastersPerFrame;
+            lastAttempt = Time.unscaledTime;
+            int budget = longFrame ? 1 : WarmPaceSettings.MastersPerFrame;
             long frameStart = Stopwatch.GetTimestamp();
             int processed = 0;
             if (!loading)

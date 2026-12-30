@@ -84,6 +84,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems
 
 Use comma-separated IDs from [the catalog](ROR-O/debug/PerfAutotestCatalog.cs). The queue runs in catalog order. Rows with an `IsOn` reader and an `Apply` override compare off and on against the same load. Overrides live in memory and clear on completion, failure or stop. Rows without switches record one sample. Stage-load rows for the same scene share a capture and identify its source. To compare startup settings, repeat the load with a separate configuration. A local run cannot exercise a remote Steam peer.
 
+A command-line run disconnects its local host before quitting to allow pending audio callbacks to finish. Wait for the launcher to exit. The report ends with `result=passed` when the samples and functional checks pass, before the game shuts down. A nonzero game exit code still fails the run. Inspect the game log and the end of `Player.log` for shutdown errors.
+
 For interactive use with a deployed Debug DLL, press **F8** to select rows. **Automatic** requires an offline start. **Semi-automatic** leaves travel and load to you. Follow the prompt and press **F9** to sample. A selected stage load can also start recording on scene arrival. **F10** stops the queue. Legacy Debug launches can still read a one-shot `BepInEx/PerfAutotest/autostart.txt` with one ID per line.
 
 ### Stage prewarm and Steam P2P
@@ -98,6 +100,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems
 - The animator comparison should report both vanilla and patched samples. Use a moving player with a networked animator to verify animation delivery on another client.
 - Compare `Dev stand Steam P2P` polls with elapsed milliseconds at shutdown. This includes every channel. The worker requests 16 ms between idle gameplay polls and 2 ms during traffic and for one second afterwards. Timer granularity affects the actual interval.
 - For the multiplayer check, host a Steam lobby, join from a second machine, play through a stage change, disconnect and rejoin. Check that the second player spawns once, movement resumes and the worker shuts down without a timeout. Confirm nonzero sent and received counts on the client and inspect any rejected packets.
+
+### Preset and experimental checks
+
+Run these with the Debug stand. The automatic launcher disables config writes while the test plugin is loaded. A normal launch can migrate old keys, so keep a copy of the config before comparing versions.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems settings-profiles,effect-checks,parallel-snapshots,trail-mesh,skip-clean-unet,effect-cull -TimeoutSec 900
+```
+
+- **settings-profiles** selects each preset, edits a value, verifies detection and restores all five groups. It also checks the two ends of the particle-cap range.
+- **effect-checks** uses a pooled explosion and verifies idle counts of 1, 2 and 2 with no outstanding checkouts. It submits one hidden shader draw. A completed render does not show whether the driver compiled a new shader variant.
+- **parallel-snapshots** compares direct and job reads of the same transforms, checks the fixed-loop order and reports the number of motors with different positions. An overlap hook with no intervening work offers little opportunity to hide latency.
+- **trail-mesh** compares geometry, colors, UVs, indices and bounds against the original mesh after growth and shrinkage. Both passes rebuild a 32-point trail 32 times per frame.
+- **skip-clean-unet** checks a clean identity and a dirty bit on its last behaviour. The live comparison also includes normal stage traffic.
+- **effect-cull** uses 96 looping secondary particle systems beyond the maximum cutoff. It checks that 96 are playing with culling off and zero with culling on. They always simulate when playing. This isolates the cost of updating distant particles. It does not measure typical GPU savings or exercise sound and spawn work.
+- Lines beginning with `check` describe isolated calls before the frame sample. Managed allocation counters can be unavailable on Unity Mono. A lack of allocation data cannot establish zero allocation.
+
+For a multiplayer control run, copy [net.sixik.plugin.roro.cfg](tools/multiplayer-control/net.sixik.plugin.roro.cfg) to `BepInEx/config/` in a separate test profile on both machines with the game closed. Replace the test config as a whole to avoid legacy flags migrating into the control run. It selects Performance in all five sections, turns on the network overlay, frame graph and Hitch Watch at 60 FPS, and leaves Mono Profiler off. Use the same Hitch Watch target throughout the comparison.
+
+Start with Immediate, Transform and Skip Clean UNet Update off. Change one setting at a time on the authority. Compare the host and a remote client's view of dashes, jumps, teleports, projectile hits and idle-to-moving transitions. Use Transform with Parallel and Overlap so character reads actually enter the batch. Use Immediate to compare Motor and Simulated separately. Repeat after a stage transition and a reconnect. Save the logs from both machines.
 
 ### Reading results
 

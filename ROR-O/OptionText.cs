@@ -119,15 +119,15 @@ namespace ROR_O
                 OptionText.Save("CPU", "Medium", "average, only while a cap is crossed. ms N/D. 1% N/D."),
                 OptionText.Save("GPU", "N/D", "fewer numbers drawn, size unknown.")),
             "Ordinary hits disappear. Soft keeps 1 of 2, hard 1 of 4, absolute 1 of 8.",
-            "Lossless keeps more numbers. Potato starts dropping them earlier.");
+            "Lossless keeps every number. Potato starts sampling earlier and treats critical hits as ordinary hits.");
 
         internal static string BoneProfile => OptionText.Build(
             null,
             OptionText.Channels(
                 OptionText.Cost("CPU", "Low"),
                 OptionText.Save("CPU", "High", "average, busy stage. About 0.5-1 ms/frame before this block, about 0.1 ms/frame left on the main thread with jobs. Same-scene delta TBC. 1% N/D.")),
-            "A bone with no renderer, and one marked never-optimize, is not throttled.",
-            "Lossless keeps the motion smoother. Potato updates distant and offscreen bones less often.");
+            "A bone without a renderer and one marked never-optimize keep updating.",
+            "Lossless updates every visible rig each frame. Potato updates distant and offscreen bones less often.");
 
         internal static string IkProfile => OptionText.Build(
             null,
@@ -143,7 +143,7 @@ namespace ROR_O
                 OptionText.Cost("CPU", "Low", "a hitch while preloading, not a standing cost."),
                 OptionText.Save("CPU", "N/A", "average. The work moves earlier, it is not removed. 1% at the real spawn TBC.")),
             null,
-            "Lossless waits out a frame that already ran long. Performance and Potato do not.");
+            "Performance preloads bosses immediately. Lossless also includes them but waits out long frames. Potato skips extra boss preloads and waits out long frames.");
 
         internal static string EffectProfile => OptionText.Build(
             null,
@@ -152,7 +152,7 @@ namespace ROR_O
                 OptionText.Save("CPU", "Low", "average. The frames it actually helps are the ones where several effects, or a cold copy, land together. 1% N/D."),
                 OptionText.Save("GPU", "TBD", "native particles were rarely the long part of those frames.")),
             "After 45 s idle the game destroys that pool, one pool per check. The next spawn pays Instantiate again. Scene unload of every pool was about 110 ms once, not per effect.",
-            "Lossless culls less. Potato culls closer and more often, and builds a few more copies ahead.");
+            "Lossless keeps secondary effects. Performance culls beyond 55 m and Potato beyond 30 m. All three leave prewarming and extra pool retention off.");
 
         internal static string Profile => OptionText.Build(
             null,
@@ -169,20 +169,20 @@ namespace ROR_O
             "Ordinary hits disappear. Soft keeps 1 of 2, hard 1 of 4, absolute 1 of 8.",
             "Runs on each damage-number spawn. Crits pass while Preserve Critical Hits is on. Heal, weak point, sniper, luminous, and knockback colors pass while Preserve Important Colors is on.");
 
-        internal static string SoftParticleCap => Cap("Live damage-number particles at or above this count enter the soft sample. A later cap set under this one is raised to match.");
+        internal static string SoftParticleCap => Cap("Live damage-number particles at or above this count enter the soft sample. Adjusting a cap moves its neighbours to keep Soft below Hard below Absolute.");
         internal static string HardParticleCap => Cap("Live particles at or above this count enter the hard sample.");
         internal static string AbsoluteParticleCap => Cap("Live particles at or above this count enter the strongest sample.");
         internal static string SoftSpawnsPerFrame => Cap("This many damage-number spawns in one frame enter the soft sample, even if the particle cap has not been reached.");
         internal static string HardSpawnsPerFrame => Cap("This many spawns in one frame enter the hard sample.");
         internal static string AbsoluteSpawnsPerFrame => Cap("This many spawns in one frame enter the strongest sample.");
 
-        internal static string SoftPeakFraction => Tune("During the soft sample, a regular hit at or above this fraction of the recent peak is kept.");
-        internal static string HardPeakFraction => Tune("During the hard sample, a regular hit at or above this fraction of the recent peak is kept. Raised if it sits under the soft fraction.");
-        internal static string AbsolutePeakFraction => Tune("During the strongest sample, a regular hit at or above this fraction of the recent peak is kept. Raised if it sits under the hard fraction.");
-        internal static string SoftMinimumDamage => Tune("During the soft sample, a regular hit at or above this raw damage is kept even when the recent peak is low.");
-        internal static string HardMinimumDamage => Tune("During the hard sample, a regular hit at or above this raw damage is kept. Raised if it sits under the soft minimum.");
-        internal static string AbsoluteMinimumDamage => Tune("During the strongest sample, a regular hit at or above this raw damage is kept. Raised if it sits under the hard minimum.");
-        internal static string PeakHalfLife => Tune("After big hits stop, the remembered peak falls by half over this many seconds. Longer keeps more ordinary numbers.");
+        internal static string SoftPeakFraction => Tune("A soft-load hit bypasses sampling if it reaches both the raw minimum and the fraction of the recent peak. Related thresholds move together to stay ordered.");
+        internal static string HardPeakFraction => Tune("A hard-load hit bypasses sampling if it reaches both the raw minimum and the fraction of the recent peak. Related thresholds move together to stay ordered.");
+        internal static string AbsolutePeakFraction => Tune("A maximum-load hit bypasses sampling if it reaches both the raw minimum and the fraction of the recent peak. Related thresholds move together to stay ordered.");
+        internal static string SoftMinimumDamage => Tune("A soft-load hit bypasses sampling if it reaches both the raw minimum and the fraction of the recent peak. Related thresholds move together to stay ordered.");
+        internal static string HardMinimumDamage => Tune("A hard-load hit bypasses sampling if it reaches both the raw minimum and the fraction of the recent peak. Related thresholds move together to stay ordered.");
+        internal static string AbsoluteMinimumDamage => Tune("A maximum-load hit bypasses sampling if it reaches both the raw minimum and the fraction of the recent peak. Related thresholds move together to stay ordered.");
+        internal static string PeakHalfLife => Tune("After big hits stop, the remembered peak falls by half over this many seconds. Longer keeps the threshold high and filters more small hits.");
         internal static string PreserveCrits => OptionText.Build(null, TuneLoad, "Off, a crit is an ordinary number.", "On, a critical hit skips the sample.");
         internal static string PreserveColors => OptionText.Build(null, TuneLoad, null, "On, heal, crit heal, weak point, sniper, luminous, and knockback colors skip the sample.");
 
@@ -196,10 +196,10 @@ namespace ROR_O
 
         internal static string BoneInvisibleInterval => BoneStep("Offscreen, past the grace, LateUpdate runs once every N frames. The gap cannot go under 2.");
         internal static string BoneGrace => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "Low", "full-rate updates during the grace."), OptionText.Save("CPU", "N/A")), "A short grace can snap a bone that just left the screen.", "After the renderers leave the screen, LateUpdate stays every frame for this many frames.");
-        internal static string BoneMidDistance => BoneStep("Inside this distance a visible rig updates every frame. At or past it, the mid interval applies.");
-        internal static string BoneFarDistance => BoneStep("At or past this, the far interval applies. Raised to the mid distance if it was set closer.");
+        internal static string BoneMidDistance => BoneStep("Visible rigs inside this distance update every frame. This slider has no effect at a mid interval of one.");
+        internal static string BoneFarDistance => BoneStep("The far interval starts here. Mid and far distances stay at least one meter apart.");
         internal static string BoneMidInterval => BoneStep("Visible rigs between the mid and far distances run LateUpdate once every N frames.");
-        internal static string BoneFarInterval => OptionText.Build(null, BoneStepLoad, "Raised if it is shorter than the mid interval.", "Visible rigs at or past the far distance run LateUpdate once every N frames.");
+        internal static string BoneFarInterval => OptionText.Build(null, BoneStepLoad, "The far interval stays at least as long as the mid interval.", "Visible rigs at or past the far distance run LateUpdate once every N frames.");
 
         internal static string BoneJobs => OptionText.Build(
             null,
@@ -229,7 +229,7 @@ namespace ROR_O
             "Preloads animator, avatar, and skins a few masters at a time after the stage is in. Takes effect on the next stage.");
 
         internal static string WarmBosses => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "Low"), OptionText.Save("CPU", "TBC", "1% at a champion's first spawn.")), null, "Champions are not in the game's own preload. This adds them from the stage list. Takes effect on the next stage.");
-        internal static string SkipLongFrames => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "N/A"), OptionText.Save("CPU", "TBC", "1%, only when the last frame was already over 33 ms. Average N/A.")), "The queue finishes later.", "Does not register a master on a frame that follows a long one.");
+        internal static string SkipLongFrames => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "N/A"), OptionText.Save("CPU", "TBC", "1%, only when the last frame was already over 33 ms. Average N/A.")), "The queue finishes later.", "Delays registration after long frames. At sustained low FPS one master can still register every half second.");
 
         internal static string EffectWarm => OptionText.Build(
             null,
@@ -245,25 +245,17 @@ namespace ROR_O
                 OptionText.Cost("CPU", "Low"),
                 OptionText.Save("CPU", "Low", "the next spawn skips Instantiate, about 0.2-0.3 ms a call. 1% N/D.")),
             null,
-            "The game destroys a pool 45 seconds after its last use, one such pool per check. The next spawn of that effect creates a copy again.");
+            "Keep idle pools until scene unload. With this off, the game can free them after 45 seconds of inactivity.");
         internal static string KeepCopiesActive => OptionText.Build(
             null,
             OptionText.Channels(
                 OptionText.Cost("CPU", "Low", "a few hundredths of a ms/frame at 96 copies. 1% TBC."),
                 OptionText.Cost("GPU", "N/D", "particles and renderers are hidden. Tests saw no rise. TBC."),
                 OptionText.Save("CPU", "Low", "the next spawn skips SetActive. ms N/D.")),
-            "Past the cap, further copies are deactivated.",
+            "Independent of prefab warmup. A lower cap retires excess active copies over several frames.",
             "Frequent effects stay active while parked. Particles, renderers, and lights are hidden.");
 
-        internal static string ParkLimit => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "Low", "one script tick per active parked copy, every frame."), OptionText.Save("CPU", "N/A")), "Toward 192 that tick is paid for more copies.", "How many parked copies may stay active at once. Tests used 96.");
-        internal static string WarmFullPeak => OptionText.Build(
-            OptionText.Badge("Experimental", OptionText.Experimental),
-            OptionText.Channels(
-                OptionText.Cost("CPU", "Medium", "hitch. Each extra copy is an Instantiate, about 0.2-0.3 ms on average. They add on one frame. Over 1 ms each is TBC."),
-                OptionText.Save("CPU", "TBC", "1% of a later burst. The stage average stays low. 1% N/D.")),
-            "A combat frame has reached several ms. More copies mean more memory.",
-            "Builds copies up to the most that have been out at once for that effect, at most 20, ignoring Warm Peak Copies.");
-
+        internal static string ParkLimit => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "Low", "one script tick per active parked copy, every frame."), OptionText.Save("CPU", "N/A")), "Toward 192 that tick is paid for more copies.", "How many parked copies may stay active at once. Zero disables active parking.");
         internal static string WarmShaders => OptionText.Build(
             OptionText.Badge("Experimental", OptionText.Experimental),
             OptionText.Channels(
@@ -272,7 +264,7 @@ namespace ROR_O
             "Needs Warm Effect Prefabs. Splash, intro, and title are left alone. In tests a call over 1 ms was a heavier draw, not a driver compile.",
             "Draws each pooled effect once into a 4x4 target, then holds one prefab per shader. The camera stays disabled once the list is done.");
 
-        internal static string WarmPeakCopies => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "Low", "about 0.2-0.3 ms per new copy, not every frame. Over 1 ms is TBC."), OptionText.Save("CPU", "TBC")), "Zero only pins. Ignored while Warm Full Observed Peak is on.", "Most inactive copies to build ahead for an effect you have already used.");
+        internal static string WarmPeakCopies => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "Low", "about 0.2-0.3 ms per new copy, not every frame. Over 1 ms is TBC."), OptionText.Save("CPU", "TBC")), "Zero only pins. At 20 the full observed peak fits up to the default pool capacity.", "Limits prebuilt copies per effect, counting both idle copies and copies in use.");
         internal static string CullSecondary => OptionText.Build(
             null,
             OptionText.Channels(

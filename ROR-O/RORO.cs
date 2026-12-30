@@ -103,79 +103,79 @@ namespace ROR_O
                 damageNumbersSection,
                 "Soft Particle Cap",
                 96,
-                OptionCopy.SoftParticleCap);
+                SettingsProfiles.Range(OptionCopy.SoftParticleCap, 1, 798));
 
             hardParticleCap = config.Bind(
                 damageNumbersSection,
                 "Hard Particle Cap",
                 144,
-                OptionCopy.HardParticleCap);
+                SettingsProfiles.Range(OptionCopy.HardParticleCap, 2, 799));
 
             absoluteParticleCap = config.Bind(
                 damageNumbersSection,
                 "Absolute Particle Cap",
                 208,
-                OptionCopy.AbsoluteParticleCap);
+                SettingsProfiles.Range(OptionCopy.AbsoluteParticleCap, 3, 800));
 
             softSpawnsPerFrame = config.Bind(
                 damageNumbersSection,
                 "Soft Spawns Per Frame",
                 18,
-                OptionCopy.SoftSpawnsPerFrame);
+                SettingsProfiles.Range(OptionCopy.SoftSpawnsPerFrame, 1, 198));
 
             hardSpawnsPerFrame = config.Bind(
                 damageNumbersSection,
                 "Hard Spawns Per Frame",
                 32,
-                OptionCopy.HardSpawnsPerFrame);
+                SettingsProfiles.Range(OptionCopy.HardSpawnsPerFrame, 2, 199));
 
             absoluteSpawnsPerFrame = config.Bind(
                 damageNumbersSection,
                 "Absolute Spawns Per Frame",
                 44,
-                OptionCopy.AbsoluteSpawnsPerFrame);
+                SettingsProfiles.Range(OptionCopy.AbsoluteSpawnsPerFrame, 3, 200));
 
             softPeakDamageFraction = config.Bind(
                 damageNumbersSection,
                 "Soft Peak Damage Fraction",
                 0.04f,
-                OptionCopy.SoftPeakFraction);
+                SettingsProfiles.Range(OptionCopy.SoftPeakFraction, 0f, 1f));
 
             hardPeakDamageFraction = config.Bind(
                 damageNumbersSection,
                 "Hard Peak Damage Fraction",
                 0.10f,
-                OptionCopy.HardPeakFraction);
+                SettingsProfiles.Range(OptionCopy.HardPeakFraction, 0f, 1f));
 
             absolutePeakDamageFraction = config.Bind(
                 damageNumbersSection,
                 "Absolute Peak Damage Fraction",
                 0.20f,
-                OptionCopy.AbsolutePeakFraction);
+                SettingsProfiles.Range(OptionCopy.AbsolutePeakFraction, 0f, 1f));
 
             softMinimumDamage = config.Bind(
                 damageNumbersSection,
                 "Soft Minimum Damage",
                 1f,
-                OptionCopy.SoftMinimumDamage);
+                SettingsProfiles.Range(OptionCopy.SoftMinimumDamage, 0f, 100f));
 
             hardMinimumDamage = config.Bind(
                 damageNumbersSection,
                 "Hard Minimum Damage",
                 2f,
-                OptionCopy.HardMinimumDamage);
+                SettingsProfiles.Range(OptionCopy.HardMinimumDamage, 0f, 100f));
 
             absoluteMinimumDamage = config.Bind(
                 damageNumbersSection,
                 "Absolute Minimum Damage",
                 5f,
-                OptionCopy.AbsoluteMinimumDamage);
+                SettingsProfiles.Range(OptionCopy.AbsoluteMinimumDamage, 0f, 100f));
 
             peakDamageHalfLifeSeconds = config.Bind(
                 damageNumbersSection,
                 "Peak Damage Half Life Seconds",
                 1.75f,
-                OptionCopy.PeakHalfLife);
+                SettingsProfiles.Range(OptionCopy.PeakHalfLife, 0.05f, 10f));
 
             preserveCriticalHits = config.Bind(
                 damageNumbersSection,
@@ -190,7 +190,11 @@ namespace ROR_O
                 OptionCopy.PreserveColors);
 
             damageNumbersProfile = SettingsProfiles.Begin(config, damageNumbersSection, OptionCopy.DamageProfile);
-            SettingsProfiles.Add(enableDamageNumberLoadShedding, true, true, true);
+            SettingsProfiles.Ordered(1, softParticleCap, hardParticleCap, absoluteParticleCap);
+            SettingsProfiles.Ordered(1, softSpawnsPerFrame, hardSpawnsPerFrame, absoluteSpawnsPerFrame);
+            SettingsProfiles.Ordered(0, softPeakDamageFraction, hardPeakDamageFraction, absolutePeakDamageFraction);
+            SettingsProfiles.Ordered(0, softMinimumDamage, hardMinimumDamage, absoluteMinimumDamage);
+            SettingsProfiles.Add(enableDamageNumberLoadShedding, false, true, true);
             SettingsProfiles.Add(softParticleCap, 256, 96, 32);
             SettingsProfiles.Add(hardParticleCap, 384, 144, 64);
             SettingsProfiles.Add(absoluteParticleCap, 512, 208, 96);
@@ -220,46 +224,54 @@ namespace ROR_O
                 dynamicBonesSection,
                 "Invisible Update Interval",
                 8,
-                OptionCopy.BoneInvisibleInterval);
+                SettingsProfiles.Range(OptionCopy.BoneInvisibleInterval, 2, 30));
 
             dynamicBoneRecentlyVisibleGraceFrames = config.Bind(
                 dynamicBonesSection,
                 "Recently Visible Grace Frames",
                 8,
-                OptionCopy.BoneGrace);
+                SettingsProfiles.Range(OptionCopy.BoneGrace, 0, 120));
 
             dynamicBoneVisibleMidDistance = config.Bind(
                 dynamicBonesSection,
                 "Visible Mid Distance",
                 18f,
-                OptionCopy.BoneMidDistance);
+                SettingsProfiles.Range(OptionCopy.BoneMidDistance, 0f, 200f));
 
             dynamicBoneVisibleFarDistance = config.Bind(
                 dynamicBonesSection,
                 "Visible Far Distance",
                 40f,
-                OptionCopy.BoneFarDistance);
+                SettingsProfiles.Range(OptionCopy.BoneFarDistance, 1f, 400f));
 
             dynamicBoneVisibleMidUpdateInterval = config.Bind(
                 dynamicBonesSection,
                 "Visible Mid Update Interval",
                 2,
-                OptionCopy.BoneMidInterval);
+                SettingsProfiles.Range(OptionCopy.BoneMidInterval, 1, 30));
 
             dynamicBoneVisibleFarUpdateInterval = config.Bind(
                 dynamicBonesSection,
                 "Visible Far Update Interval",
                 4,
-                OptionCopy.BoneFarInterval);
+                SettingsProfiles.Range(OptionCopy.BoneFarInterval, 1, 30));
 
+            // Detect the profile only after every member is bound. A saved Custom profile
+            // can differ from a preset solely by the simulation switch.
+            ConfigEntry<bool> jobs = config.Bind(dynamicBonesSection, "Multithreaded Simulation", true, OptionCopy.BoneJobs);
+            patches.DynamicBoneJobs.Bind(jobs);
+            RiskOfOptionsIntegration.Hold(new RiskOfOptionsCatalog { EnableDynamicBoneJobs = jobs });
             dynamicBonesProfile = SettingsProfiles.Begin(config, dynamicBonesSection, OptionCopy.BoneProfile);
+            SettingsProfiles.Ordered(1, dynamicBoneVisibleMidDistance, dynamicBoneVisibleFarDistance);
+            SettingsProfiles.Ordered(0, dynamicBoneVisibleMidUpdateInterval, dynamicBoneVisibleFarUpdateInterval);
+            SettingsProfiles.Add(jobs, true, true, true);
             SettingsProfiles.Add(enableDynamicBoneInvisibleThrottling, true, true, true);
             SettingsProfiles.Add(dynamicBoneInvisibleUpdateInterval, 6, 8, 20);
             SettingsProfiles.Add(dynamicBoneRecentlyVisibleGraceFrames, 18, 8, 2);
             SettingsProfiles.Add(dynamicBoneVisibleMidDistance, 80f, 18f, 12f);
             SettingsProfiles.Add(dynamicBoneVisibleFarDistance, 130f, 40f, 22f);
             SettingsProfiles.Add(dynamicBoneVisibleMidUpdateInterval, 1, 2, 3);
-            SettingsProfiles.Add(dynamicBoneVisibleFarUpdateInterval, 2, 4, 8);
+            SettingsProfiles.Add(dynamicBoneVisibleFarUpdateInterval, 1, 4, 8);
             SettingsProfiles.End();
 
             const string genericIkSection = "Generic IK";
@@ -274,13 +286,13 @@ namespace ROR_O
                 genericIkSection,
                 "Invisible Update Interval",
                 4,
-                OptionCopy.IkInterval);
+                SettingsProfiles.Range(OptionCopy.IkInterval, 2, 30));
 
             genericIkRecentlyVisibleGraceFrames = config.Bind(
                 genericIkSection,
                 "Recently Visible Grace Frames",
                 4,
-                OptionCopy.IkGrace);
+                SettingsProfiles.Range(OptionCopy.IkGrace, 0, 120));
 
             genericIkProfile = SettingsProfiles.Begin(config, genericIkSection, OptionCopy.IkProfile);
             SettingsProfiles.Add(enableGenericIkInvisibleThrottling, true, true, true);
@@ -336,10 +348,8 @@ namespace ROR_O
                 KeepEffectPools = EffectRuntime.KeepPoolsEntry,
                 KeepEffectCopiesActive = EffectRuntime.KeepCopiesActiveEntry,
                 ActiveParkLimit = EffectRuntime.ActiveParkLimitEntry,
-                WarmFullPeak = EffectRuntime.WarmFullPeakEntry,
                 WarmShaders = EffectRuntime.WarmShadersEntry,
                 WarmPeakCopies = EffectRuntime.WarmPeakCopiesEntry,
-                // WarmAllEffectCopies = EffectRuntime.WarmAllCopiesEntry,
                 CullSecondaryEffects = EffectRuntime.CullSecondary,
                 EffectCullDistance = EffectRuntime.CullDistanceEntry,
                 CullEffectsOffScreen = EffectRuntime.CullOffScreenEntry,
@@ -367,6 +377,13 @@ namespace ROR_O
         {
             GlobalLogger = Logger;
             GlobalLogger.LogInfo($"Initialize ROR-O mod: {ModName} v{ModVersion}");
+#if DEBUG
+            // Dev-only. Automatic runs must not migrate a player's config on disk.
+            if (System.Array.Exists(System.Environment.GetCommandLineArgs(), arg => arg.StartsWith("-roro-perf=", System.StringComparison.Ordinal)))
+            {
+                Config.SaveOnConfigSet = false;
+            }
+#endif
             ROROConfig.Bind(Config);
 
             var harmony = new Harmony(Modguid);
@@ -377,7 +394,7 @@ namespace ROR_O
             GlobalLogger.LogInfo("Harmony patches applied successfully!");
             patches.SkipUnchangedBuffTimerPatch.Register();
             HitchWatchStartup.Register(this);
-            patches.RegisterDynamicBoneJobsPatch.Register(this);
+            patches.DynamicBoneJobs.Install();
             patches.RegisterSteamP2PPatch.Register(this);
             patches.ParallelSnapshotGather.Register(this);
             patches.ReuseSmoothTrailMeshPatch.Register(this);

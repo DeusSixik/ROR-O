@@ -1676,7 +1676,7 @@ namespace ROR_O
                 "Profiler",
                 "Hitch Watch Target FPS",
                 60,
-                OptionCopy.HitchFps);
+                SettingsProfiles.Range(OptionCopy.HitchFps, 30, 240));
         }
     }
 

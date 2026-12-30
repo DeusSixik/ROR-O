@@ -39,8 +39,19 @@ function Test-StandReport([string]$Path) {
         return
     }
     foreach ($id in $ids) {
+        if ($id -eq 'settings-profiles') {
+            foreach ($group in 'Damage Numbers','Dynamic Bones','Generic IK','Spawns','Effects') {
+                if ($lines -cnotcontains "check profile $group passed") { throw "Missing profile check for $group" }
+            }
+        }
+        if ($id -in 'trail-mesh','skip-clean-unet','effect-checks','parallel-snapshots') {
+            if (!($lines -clike "check $id* passed,*")) { throw "Missing functional check for $id" }
+        }
+        if ($id -eq 'parallel-snapshots' -and !($lines -clike 'check snapshot-overlap passed,*')) {
+            throw 'Missing snapshot join check'
+        }
         $samples = @($lines | Where-Object { $_.StartsWith($id + ': ') })
-        $paired = $id -in 'dynamic-bone-throttle','dynamic-bone-jobs','generic-ik','network-animator','effect-cull'
+        $paired = $id -in 'dynamic-bone-throttle','dynamic-bone-jobs','generic-ik','network-animator','effect-cull','trail-mesh','skip-clean-unet'
         if ($samples.Count -ne (1 + [int]$paired)) { throw "Wrong sample count for $id" }
         foreach ($sample in $samples) {
             if ($sample -notmatch '\((\d+) frames\).* scene=(\S+) requested=(\S+) gate=(.+?) mode=automatic') {
@@ -53,6 +64,10 @@ function Test-StandReport([string]$Path) {
             if ($paired -and ($sample -notmatch 'live=(\d+)' -or [int]$Matches[1] -lt 80)) {
                 throw "Insufficient crowd: $sample"
             }
+        }
+        if ($id -eq 'effect-cull' -and ($samples[0] -notmatch 'distant particles playing=96/96\b' -or
+                                       $samples[1] -notmatch 'distant particles playing=0/96\b')) {
+            throw 'Missing distant particle comparison'
         }
         if ($paired -and ($samples[0] -notmatch 'gate=(off|vanilla) .*pass=off' -or
                           $samples[1] -notmatch 'gate=(on|patched) .*pass=on' -or

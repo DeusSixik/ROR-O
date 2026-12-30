@@ -17,24 +17,21 @@ using UnityEngine.PlayerLoop;
 
 namespace ROR_O.patches
 {
-    // The stock projectile and character sends stay on the main thread. This type only moves
-    // the pose read. Overlap, motor pose, and simulated pose are separate switches so a run
-    // can turn on one change at a time. They default off.
-    internal static class ParallelSnapshotGather
+    internal enum SnapshotReadMode { Immediate, Parallel, Overlap }
+    internal enum CharacterPoseSource { Transform, Motor, Simulated }
+
+    // Keep the source of each pose separate from when the read is scheduled.
+    internal static partial class ParallelSnapshotGather
     {
         private const int MinPosesForWorkers = 32;
         private const int TransformBatch = 32;
         private const int OverlapReportSamples = 256;
 
-        private static ConfigEntry<bool>? entry;
-        private static ConfigEntry<bool>? overlapEntry;
-        private static ConfigEntry<bool>? motorPoseEntry;
-        private static ConfigEntry<bool>? simulatedPoseEntry;
+        private static ConfigEntry<SnapshotReadMode>? readMode;
+        private static ConfigEntry<CharacterPoseSource>? poseSource;
         private static bool installed;
         private static bool physicsJoinReady;
         private static bool loggedWorkers;
-        private static bool loggedAnchor;
-        private static bool loggedPhysicsJoin;
         private static bool overlapReported;
         private static bool inFlush;
 
@@ -67,61 +64,60 @@ namespace ROR_O.patches
         private static readonly AccessTools.FieldRef<CharacterNetworkTransformManager, Queue<CharacterNetworkTransformManager.NetSnapshot>> SnapshotQueueRef =
             AccessTools.FieldRefAccess<CharacterNetworkTransformManager, Queue<CharacterNetworkTransformManager.NetSnapshot>>("snapshotQueue");
 
-        internal static bool Enabled => entry != null && entry.Value;
+        internal static bool Enabled => installed && (readMode?.Value == SnapshotReadMode.Parallel || readMode?.Value == SnapshotReadMode.Overlap);
+        internal static bool UsesMotorPosition => poseSource?.Value == CharacterPoseSource.Motor || SimulatedPoseEnabled;
+        private static bool OverlapEnabled => readMode?.Value == SnapshotReadMode.Overlap && physicsJoinReady;
+        private static bool SimulatedPoseEnabled => poseSource?.Value == CharacterPoseSource.Simulated;
 
-        internal static bool UsesMotorPosition =>
-            (motorPoseEntry != null && motorPoseEntry.Value) || (simulatedPoseEntry != null && simulatedPoseEntry.Value);
-
-        private static bool OverlapEnabled => overlapEntry != null && overlapEntry.Value;
-
-        private static bool SimulatedPoseEnabled => simulatedPoseEntry != null && simulatedPoseEntry.Value;
-
-        internal static ConfigEntry<bool>? Entry => entry;
 #if DEBUG
-        // Dev-only. Report each snapshot switch independently on the stand.
-        internal static bool TestOverlap => OverlapEnabled;
-        internal static bool TestMotorPose => motorPoseEntry?.Value == true;
+        // Dev-only. Report the effective configuration, including precedence and loop availability.
+        internal static bool TestOverlap => Enabled && OverlapEnabled;
+        internal static bool TestMotorPose => poseSource?.Value == CharacterPoseSource.Motor;
         internal static bool TestSimulatedPose => SimulatedPoseEnabled;
 #endif
 
         internal static void Register(RORO plugin)
         {
-            entry = plugin.Config.Bind(
-                "Network",
-                "Experimental Parallel Snapshots",
-                false,
-                "Experimental. Poses due for a snapshot are read at the end of the fixed-update scripts, before PhysicsFixedUpdate. "
-                    + "At 32 or more, worker threads read the transforms and this thread waits for that read before it writes the same sync fields as the single-threaded path. "
-                    + "Fewer than 32 stay on this thread. Off by default.");
-            overlapEntry = plugin.Config.Bind(
-                "Network",
-                "Experimental Snapshot Overlap",
-                false,
-                "Experimental. Used only while Parallel Snapshots is on and a step has at least 32 poses. "
-                    + "The read is started at the end of the fixed-update scripts, and this thread waits at the player-loop entry immediately before PhysicsFixedUpdate. "
-                    + "The first 256 such steps log once how many reads had already finished by that wait, and the average time spent inside the wait. Off by default.");
-            motorPoseEntry = plugin.Config.Bind(
-                "Network",
-                "Experimental Character Motor Pose",
-                false,
-                "Experimental. A character position is taken from the kinematic motor field that the motor has just copied back onto the transform: the previous tick while its interpolation is on, otherwise the simulated position. "
-                    + "A body with no motor, or a motor that is not simulating, still uses the transform. A transform write after the kinematic system in the same step is not seen. "
-                    + "With Parallel Snapshots, those bodies are left out of the transform read. The message layout is unchanged. Off by default.");
-            simulatedPoseEntry = plugin.Config.Bind(
-                "Network",
-                "Experimental Character Simulated Pose",
-                false,
-                "Experimental. A character position is the kinematic motor position just simulated, instead of the transform the motor restores for interpolation. "
-                    + "That sample is one physics step newer than the stock snapshot. Clients interpolate the newer sample. Host hits still use the motor. "
-                    + "Overrides Character Motor Pose. Bodies without a simulating motor still use the transform. Off by default.");
+            ConfigFile config = plugin.Config;
+            bool parallel = SettingsProfiles.TakeFlag(config, "Network", "Experimental Parallel Snapshots");
+            bool overlap = SettingsProfiles.TakeFlag(config, "Network", "Experimental Snapshot Overlap");
+            bool motor = SettingsProfiles.TakeFlag(config, "Network", "Experimental Character Motor Pose");
+            bool simulated = SettingsProfiles.TakeFlag(config, "Network", "Experimental Character Simulated Pose");
+            readMode = config.Bind("Network", "Experimental Snapshot Reads",
+                !parallel ? SnapshotReadMode.Immediate : overlap ? SnapshotReadMode.Overlap : SnapshotReadMode.Parallel,
+                "Immediate reads poses at send time. Parallel batches reads at the end of fixed scripts and uses jobs at 32 transforms. "
+                + "Overlap waits just before physics when that hook is available. Job scheduling can cost more than the read. Recommended: Immediate.");
+            poseSource = config.Bind("Network", "Experimental Character Pose",
+                simulated ? CharacterPoseSource.Simulated : motor ? CharacterPoseSource.Motor : CharacterPoseSource.Transform,
+                "Transform uses the game pose. Motor reads the pose saved by the motor and misses later transform writes. "
+                + "Simulated can send a position one physics step ahead during interpolation. Both motor modes bypass character read jobs. Recommended: Transform.");
             RiskOfOptionsIntegration.Hold(new RiskOfOptionsCatalog
             {
-                EnableExperimentalParallelSnapshots = entry,
-                EnableExperimentalSnapshotOverlap = overlapEntry,
-                EnableExperimentalCharacterMotorPose = motorPoseEntry,
-                EnableExperimentalCharacterSimulatedPose = simulatedPoseEntry,
+                SnapshotReads = readMode,
+                CharacterPose = poseSource,
             });
             Install();
+            Application.quitting += ReleaseBuffers;
+        }
+
+        private static void ReleaseBuffers()
+        {
+            if (hasPending)
+            {
+                pending.Complete();
+                hasPending = false;
+            }
+
+            if (transforms.isCreated)
+            {
+                transforms.Dispose();
+            }
+
+            DisposeArrays();
+            sources = Array.Empty<Transform>();
+            Projectiles.Clear();
+            Characters.Clear();
+            Managers.Clear();
         }
 
         internal static void QueueProjectile(ProjectileNetworkTransform projectile)
@@ -171,11 +167,15 @@ namespace ROR_O.patches
                 }
 
                 stages[i] = InsertFixedSystems(stages[i]);
+                break;
             }
 
             root.subSystemList = stages;
             PlayerLoop.SetPlayerLoop(root);
-            installed = true;
+            if (!installed)
+            {
+                RORO.GlobalLogger?.LogWarning("No fixed-script hook before physics. Using immediate snapshots.");
+            }
         }
 
         private static PlayerLoopSystem InsertFixedSystems(PlayerLoopSystem stage)
@@ -185,47 +185,31 @@ namespace ROR_O.patches
             bool hasJoin = systems.Exists(system => system.type == typeof(ParallelSnapshotBeforePhysics));
             int scripts = systems.FindIndex(system => system.type == typeof(FixedUpdate.ScriptRunBehaviourFixedUpdate));
             int physics = systems.FindIndex(system => system.type == typeof(FixedUpdate.PhysicsFixedUpdate));
-            if (!hasJoin && physics >= 0)
+            if (scripts < 0 || physics <= scripts)
+            {
+                return stage;
+            }
+
+            if (!hasJoin)
             {
                 systems.Insert(physics, new PlayerLoopSystem
                 {
                     type = typeof(ParallelSnapshotBeforePhysics),
                     updateDelegate = JoinBeforePhysics,
                 });
-                physicsJoinReady = true;
-            }
-            else if (hasJoin)
-            {
-                physicsJoinReady = true;
-            }
-            else if (!loggedPhysicsJoin)
-            {
-                loggedPhysicsJoin = true;
-                RORO.GlobalLogger?.LogWarning("Snapshot overlap has no join point. PhysicsFixedUpdate was not found, so a parallel read waits in the fixed-script tail.");
             }
 
             if (!hasTail)
             {
-                var added = new PlayerLoopSystem
+                systems.Insert(scripts + 1, new PlayerLoopSystem
                 {
                     type = typeof(ParallelSnapshotFixedTail),
                     updateDelegate = Flush,
-                };
-                if (scripts < 0)
-                {
-                    systems.Add(added);
-                    if (!loggedAnchor)
-                    {
-                        loggedAnchor = true;
-                        RORO.GlobalLogger?.LogWarning("Parallel snapshot flush was appended to FixedUpdate. ScriptRunBehaviourFixedUpdate was not found.");
-                    }
-                }
-                else
-                {
-                    systems.Insert(scripts + 1, added);
-                }
+                });
             }
 
+            installed = true;
+            physicsJoinReady = true;
             stage.subSystemList = systems.ToArray();
             return stage;
         }
@@ -276,7 +260,7 @@ namespace ROR_O.patches
 
                 JobHandle handle = default;
                 bool scheduled = jobCount >= MinPosesForWorkers && TrySchedule(jobCount, out handle);
-                bool overlap = scheduled && OverlapEnabled && physicsJoinReady;
+                bool overlap = scheduled && OverlapEnabled;
                 if (overlap)
                 {
                     pending = handle;
@@ -476,9 +460,15 @@ namespace ROR_O.patches
                 return false;
             }
 
+            return ReadMotor(character, SimulatedPoseEnabled, out position);
+        }
+
+        private static bool ReadMotor(CharacterNetworkTransform character, bool simulated, out Vector3 position)
+        {
+            position = default;
             CharacterMotor body = character.characterMotor;
             KinematicCharacterMotor? motor = body != null ? body.Motor : null;
-            if (motor == null || !motor.enabled)
+            if (motor == null || !motor.isActiveAndEnabled)
             {
                 return false;
             }
@@ -489,7 +479,7 @@ namespace ROR_O.patches
                 return false;
             }
 
-            if (SimulatedPoseEnabled || !settings.Interpolate)
+            if (simulated || !settings.Interpolate)
             {
                 position = motor.TransientPosition;
             }

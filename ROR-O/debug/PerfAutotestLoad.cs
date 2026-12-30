@@ -231,7 +231,7 @@ namespace ROR_O
             deadline = Time.unscaledTime + 20f;
         }
 
-        internal static void Stop()
+        internal static void Stop(bool leaveHost)
         {
             if (hooked)
             {
@@ -250,7 +250,16 @@ namespace ROR_O
             failed = false;
             record = false;
             waitingForLoad = false;
-            KillSpawned();
+            if (leaveHost)
+            {
+                ClearSpawnedReferences();
+                Submit("disconnect");
+            }
+            else
+            {
+                KillSpawned();
+            }
+
             missingMasters = 0;
             Array.Clear(armed, 0, armed.Length);
             Array.Clear(history, 0, historyCount);
@@ -401,6 +410,7 @@ namespace ROR_O
 
         internal static void Pump(bool recording)
         {
+            PerfExperimentChecks.PumpTrail();
             if (player != null)
             {
                 anchor = player.position;
@@ -925,7 +935,18 @@ namespace ROR_O
                 CharacterMaster master = spawned[i];
                 if (master)
                 {
-                    master.TrueKill();
+                    // Test bodies are invulnerable and death can trigger child spawns.
+                    // Remove only the network objects that this stand created.
+                    CharacterBody body = master.GetBody();
+                    if (body && NetworkServer.active)
+                    {
+                        NetworkServer.Destroy(body.gameObject);
+                    }
+
+                    if (master && NetworkServer.active)
+                    {
+                        NetworkServer.Destroy(master.gameObject);
+                    }
                 }
             }
 
@@ -1048,6 +1069,14 @@ namespace ROR_O
                     Rank(component);
                 }
 
+                for (int i = 0; i < best.Length; i++)
+                {
+                    if (best[i])
+                    {
+                        RORO.GlobalLogger?.LogInfo($"Dev stand {rig} master {best[i].name}, components {bestScore[i]}");
+                    }
+                }
+
                 Pad(HeavyCount, true, true);
                 return;
             }
@@ -1159,7 +1188,16 @@ namespace ROR_O
 
             foreach (CharacterMaster master in MasterCatalog.allMasters)
             {
-                if (!master || !master.bodyPrefab)
+                // Timed summons require an owner and can expire during a paired sample.
+                if (!master || !master.bodyPrefab || master.GetComponent<MasterSuicideOnTimer>())
+                {
+                    continue;
+                }
+
+                // HereticMonsterMaster sends an unregistered SpawnOnNewStageState.
+                // Boss scripts can teleport and summon allies even with BaseAI disabled.
+                if (rig == Rig.Bones && (master.name == "HereticMonsterMaster"
+                    || (master.bodyPrefab.TryGetComponent(out CharacterBody body) && body.isChampion)))
                 {
                     continue;
                 }
@@ -1389,7 +1427,6 @@ namespace ROR_O
                 bool useful = prefab.GetComponentInChildren<SmoothTrailMesh>(true)
                     || prefab.GetComponentInChildren<MissileController>(true)
                     || prefab.GetComponentInChildren<DaggerController>(true)
-                    || prefab.GetComponentInChildren<CleaverProjectile>(true)
                     || prefab.GetComponentInChildren<ProjectileDamageTrail>(true)
                     || prefab.GetComponentInChildren<JailerTetherController>(true)
                     || prefab.GetComponentInChildren<TarTetherController>(true)
@@ -1421,12 +1458,6 @@ namespace ROR_O
 
                 GameObject prefab = def.prefab;
                 if (!prefab)
-                {
-                    continue;
-                }
-
-                VFXAttributes attributes = prefab.GetComponent<VFXAttributes>();
-                if (current.Id == "effect-cull" && (!attributes || !(attributes.secondaryParticleSystem?.Length > 0)))
                 {
                     continue;
                 }
@@ -1668,13 +1699,23 @@ namespace ROR_O
         {
             switch (system.Id)
             {
+                case "parallel-snapshots":
+                case "snapshot-overlap":
+                case "trail-mesh":
+                case "effect-cull":
+                case "skip-clean-unet":
+                    // Use the same mixed near/far crowd as IK. Packed stationary beetles
+                    // can spend most of the sample resolving character collisions.
+                    return Rig.Ik;
+                case "effect-checks":
+                case "settings-profiles":
+                    return Rig.None;
                 case "generic-ik":
                     return Rig.Ik;
                 case "dynamic-bone-throttle":
                 case "dynamic-bone-jobs":
                 case "damage-numbers":
                 case "effect-pools":
-                case "effect-cull":
                     return Rig.Bones;
                 case "ui-utility":
                 case "more-hotspots":
@@ -1708,7 +1749,6 @@ namespace ROR_O
                     return Stimulus.Survivors;
                 case "morgue-history":
                     return Stimulus.Morgue;
-                case "trail-mesh":
                 case "pretether-projectiles":
                 case "sphere-search":
                     return Stimulus.Projectiles;
@@ -1725,7 +1765,6 @@ namespace ROR_O
                 case "damage-numbers":
                     return Stimulus.DamageNumbers;
                 case "effect-pools":
-                case "effect-cull":
                     return Stimulus.Effects;
                 default:
                     return Stimulus.None;

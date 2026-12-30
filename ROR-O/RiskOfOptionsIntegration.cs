@@ -41,11 +41,9 @@ namespace ROR_O
         public ConfigEntry<int>? GenericIkInvisibleUpdateInterval { get; set; }
         public ConfigEntry<int>? GenericIkRecentlyVisibleGraceFrames { get; set; }
         public ConfigEntry<bool>? EnableThreadedSteamP2P { get; set; }
-        public ConfigEntry<bool>? EnableExperimentalParallelSnapshots { get; set; }
-        public ConfigEntry<bool>? EnableExperimentalSnapshotOverlap { get; set; }
-        public ConfigEntry<bool>? EnableExperimentalCharacterMotorPose { get; set; }
-        public ConfigEntry<bool>? EnableExperimentalCharacterSimulatedPose { get; set; }
-        public ConfigEntry<bool>? EnableExperimentalTrailMeshBuffers { get; set; }
+        public ConfigEntry<patches.SnapshotReadMode>? SnapshotReads { get; set; }
+        public ConfigEntry<patches.CharacterPoseSource>? CharacterPose { get; set; }
+        public ConfigEntry<bool>? ReuseTrailMeshBuffers { get; set; }
         public ConfigEntry<bool>? EnableExperimentalSkipCleanUNetUpdate { get; set; }
         public ConfigEntry<bool>? EnableNetworkDebug { get; set; }
         public ConfigEntry<SettingsProfiles.Profile>? SpawnsProfile { get; set; }
@@ -60,10 +58,8 @@ namespace ROR_O
         public ConfigEntry<bool>? KeepEffectPools { get; set; }
         public ConfigEntry<bool>? KeepEffectCopiesActive { get; set; }
         public ConfigEntry<int>? ActiveParkLimit { get; set; }
-        public ConfigEntry<bool>? WarmFullPeak { get; set; }
         public ConfigEntry<bool>? WarmShaders { get; set; }
         public ConfigEntry<int>? WarmPeakCopies { get; set; }
-        // public ConfigEntry<bool>? WarmAllEffectCopies { get; set; }
         public ConfigEntry<bool>? CullSecondaryEffects { get; set; }
         public ConfigEntry<float>? EffectCullDistance { get; set; }
         public ConfigEntry<bool>? CullEffectsOffScreen { get; set; }
@@ -163,12 +159,12 @@ namespace ROR_O
             menu.Choice(catalog.DamageNumbersProfile);
             Func<bool> damageNumbersDisabled = () => catalog.EnableDamageNumberLoadShedding?.Value != true;
             menu.CheckBox(catalog.EnableDamageNumberLoadShedding);
-            menu.IntSlider(catalog.SoftParticleCap, 1, 800, damageNumbersDisabled);
-            menu.IntSlider(catalog.HardParticleCap, 1, 800, damageNumbersDisabled);
-            menu.IntSlider(catalog.AbsoluteParticleCap, 1, 800, damageNumbersDisabled);
-            menu.IntSlider(catalog.SoftSpawnsPerFrame, 1, 200, damageNumbersDisabled);
-            menu.IntSlider(catalog.HardSpawnsPerFrame, 1, 200, damageNumbersDisabled);
-            menu.IntSlider(catalog.AbsoluteSpawnsPerFrame, 1, 200, damageNumbersDisabled);
+            menu.IntSlider(catalog.SoftParticleCap, 1, 798, damageNumbersDisabled);
+            menu.IntSlider(catalog.HardParticleCap, 2, 799, damageNumbersDisabled);
+            menu.IntSlider(catalog.AbsoluteParticleCap, 3, 800, damageNumbersDisabled);
+            menu.IntSlider(catalog.SoftSpawnsPerFrame, 1, 198, damageNumbersDisabled);
+            menu.IntSlider(catalog.HardSpawnsPerFrame, 2, 199, damageNumbersDisabled);
+            menu.IntSlider(catalog.AbsoluteSpawnsPerFrame, 3, 200, damageNumbersDisabled);
             menu.StepSlider(catalog.SoftPeakDamageFraction, 0f, 1f, 0.01f, "0.00", damageNumbersDisabled);
             menu.StepSlider(catalog.HardPeakDamageFraction, 0f, 1f, 0.01f, "0.00", damageNumbersDisabled);
             menu.StepSlider(catalog.AbsolutePeakDamageFraction, 0f, 1f, 0.01f, "0.00", damageNumbersDisabled);
@@ -184,8 +180,10 @@ namespace ROR_O
             menu.CheckBox(catalog.EnableDynamicBoneInvisibleThrottling);
             menu.IntSlider(catalog.DynamicBoneInvisibleUpdateInterval, 2, 30, dynamicBonesDisabled);
             menu.IntSlider(catalog.DynamicBoneRecentlyVisibleGraceFrames, 0, 120, dynamicBonesDisabled);
-            menu.StepSlider(catalog.DynamicBoneVisibleMidDistance, 0f, 200f, 1f, "0", dynamicBonesDisabled);
-            menu.StepSlider(catalog.DynamicBoneVisibleFarDistance, 0f, 400f, 1f, "0", dynamicBonesDisabled);
+            menu.StepSlider(catalog.DynamicBoneVisibleMidDistance, 0f, 200f, 1f, "0",
+                () => dynamicBonesDisabled() || catalog.DynamicBoneVisibleMidUpdateInterval?.Value == 1);
+            menu.StepSlider(catalog.DynamicBoneVisibleFarDistance, 1f, 400f, 1f, "0",
+                () => dynamicBonesDisabled() || catalog.DynamicBoneVisibleFarUpdateInterval?.Value == catalog.DynamicBoneVisibleMidUpdateInterval?.Value);
             menu.IntSlider(catalog.DynamicBoneVisibleMidUpdateInterval, 1, 30, dynamicBonesDisabled);
             menu.IntSlider(catalog.DynamicBoneVisibleFarUpdateInterval, 1, 30, dynamicBonesDisabled);
             menu.CheckBox(catalog.EnableDynamicBoneJobs);
@@ -196,11 +194,8 @@ namespace ROR_O
             menu.IntSlider(catalog.GenericIkInvisibleUpdateInterval, 2, 30, genericIkDisabled);
             menu.IntSlider(catalog.GenericIkRecentlyVisibleGraceFrames, 0, 120, genericIkDisabled);
             menu.CheckBox(catalog.EnableThreadedSteamP2P);
-            menu.CheckBox(catalog.EnableExperimentalParallelSnapshots, null, "<color=#FFDD44>[Experimental]</color> Parallel Snapshots");
-            menu.CheckBox(catalog.EnableExperimentalSnapshotOverlap, null, "<color=#FFDD44>[Experimental]</color> Snapshot Overlap");
-            menu.CheckBox(catalog.EnableExperimentalCharacterMotorPose, null, "<color=#FFDD44>[Experimental]</color> Character Motor Pose");
-            menu.CheckBox(catalog.EnableExperimentalCharacterSimulatedPose, null, "<color=#FFDD44>[Experimental]</color> Character Simulated Pose");
-            menu.CheckBox(catalog.EnableExperimentalTrailMeshBuffers, null, "<color=#FFDD44>[Experimental]</color> Trail Mesh Buffers");
+            menu.Choice(catalog.SnapshotReads);
+            menu.Choice(catalog.CharacterPose);
             menu.CheckBox(catalog.EnableExperimentalSkipCleanUNetUpdate, null, "<color=#FFDD44>[Experimental]</color> Skip Clean UNet Update");
 
             menu.Choice(catalog.SpawnsProfile);
@@ -210,18 +205,17 @@ namespace ROR_O
             menu.CheckBox(catalog.SkipLongSpawnFrames, spawnPrewarmOff);
 
             menu.Choice(catalog.EffectsProfile);
+            menu.CheckBox(catalog.ReuseTrailMeshBuffers);
             Func<bool> effectWarmupOff = () => catalog.EnableEffectWarmup?.Value != true;
             menu.CheckBox(catalog.EnableEffectWarmup);
             menu.CheckBox(catalog.KeepEffectPools);
             menu.CheckBox(catalog.KeepEffectCopiesActive);
-            menu.IntSlider(catalog.ActiveParkLimit, 0, 192, effectWarmupOff);
-            menu.CheckBox(catalog.WarmFullPeak, effectWarmupOff, "<color=#FFDD44>[Experimental]</color> Warm Full Observed Peak");
+            menu.IntSlider(catalog.ActiveParkLimit, 0, 192, () => catalog.KeepEffectCopiesActive?.Value != true);
             menu.CheckBox(catalog.WarmShaders, effectWarmupOff, "<color=#FFDD44>[Experimental]</color> Warm Effect Shaders");
             menu.IntSlider(catalog.WarmPeakCopies, 0, 20, effectWarmupOff);
-            // menu.CheckBox(catalog.WarmAllEffectCopies, effectWarmupOff, "<color=#FFDD44>[Experimental]</color> Warm All Effect Copies");
             Func<bool> effectCullOff = () => catalog.CullSecondaryEffects?.Value != true;
             menu.CheckBox(catalog.CullSecondaryEffects);
-            menu.StepSlider(catalog.EffectCullDistance, 10f, 200f, 5f, "0", effectCullOff);
+            menu.StepSlider(catalog.EffectCullDistance, 10f, 200f, 1f, "0", effectCullOff);
             menu.CheckBox(catalog.CullEffectsOffScreen, effectCullOff);
             menu.IntSlider(catalog.EffectCullInterval, 1, 20, effectCullOff);
 

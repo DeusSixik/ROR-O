@@ -1649,23 +1649,6 @@ namespace ROR_O.patches
         }
     }
 
-    internal static class RegisterDynamicBoneJobsPatch
-    {
-        // Called from RORO.Awake after PatchAll. A postfix on that Awake cannot see the call that installs it.
-        public static void Register(RORO plugin)
-        {
-            ConfigEntry<bool> entry = plugin.Config.Bind(
-                "Dynamic Bones",
-                "Multithreaded Simulation",
-                true,
-                OptionCopy.BoneJobs);
-            DynamicBoneJobs.Bind(entry);
-            SettingsProfiles.AddLate("Dynamic Bones", entry, true, true, true);
-            RiskOfOptionsIntegration.Hold(new RiskOfOptionsCatalog { EnableDynamicBoneJobs = entry });
-            DynamicBoneJobs.Install();
-        }
-    }
-
     // PreUpdate puts every bone back to its rest pose for LateUpdate to pose again. On a frame that LateUpdate skips
     // the rest pose would be rendered, and the bones would flicker between it and the simulated pose.
     [HarmonyPatch(typeof(DynamicBone), "PreUpdate")]

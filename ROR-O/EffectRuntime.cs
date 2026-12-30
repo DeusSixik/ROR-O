@@ -19,7 +19,7 @@ namespace ROR_O
     // for the run. Pool copies are not built for the whole catalog: a spawn records how many copies of that
     // effect were checked out at once, and calm frames later build up to that observed peak for the effects
     // this run actually uses, so the next burst reuses copies instead of instantiating in combat.
-    internal sealed class EffectRuntime : MonoBehaviour
+    internal sealed partial class EffectRuntime : MonoBehaviour
     {
         private const float CalmFrameSeconds = 0.012f;
         // A warm is an Instantiate plus EffectManagerHelper.Initialize on the main thread. Never start
@@ -36,7 +36,6 @@ namespace ROR_O
         private static ConfigEntry<bool>? keepPools;
         private static ConfigEntry<bool>? keepCopiesActive;
         private static ConfigEntry<int>? activeParkLimit;
-        private static ConfigEntry<bool>? warmFullPeak;
         private static ConfigEntry<bool>? warmShaders;
         private static ConfigEntry<int>? warmPeakCopies;
         private static ConfigEntry<bool>? cullSecondary;
@@ -106,7 +105,6 @@ namespace ROR_O
         internal static ConfigEntry<bool>? KeepPoolsEntry => keepPools;
         internal static ConfigEntry<bool>? KeepCopiesActiveEntry => keepCopiesActive;
         internal static ConfigEntry<int>? ActiveParkLimitEntry => activeParkLimit;
-        internal static ConfigEntry<bool>? WarmFullPeakEntry => warmFullPeak;
         internal static ConfigEntry<bool>? WarmShadersEntry => warmShaders;
         internal static ConfigEntry<int>? WarmPeakCopiesEntry => warmPeakCopies;
         internal static ConfigEntry<bool>? CullSecondary => cullSecondary;
@@ -149,13 +147,7 @@ namespace ROR_O
                 section,
                 "Active Parked Copies",
                 96,
-                OptionCopy.ParkLimit);
-
-            warmFullPeak = config.Bind(
-                section,
-                "Warm Full Observed Peak",
-                false,
-                OptionCopy.WarmFullPeak);
+                SettingsProfiles.Range(OptionCopy.ParkLimit, 0, 192));
 
             warmShaders = config.Bind(
                 section,
@@ -167,15 +159,12 @@ namespace ROR_O
                 section,
                 "Warm Peak Copies",
                 4,
-                OptionCopy.WarmPeakCopies);
+                SettingsProfiles.Range(OptionCopy.WarmPeakCopies, 0, 20));
 
-            // Warm All Effect Copies instantiated every poolable effect at stage start, up to
-            // Warm Peak Copies each. That pass stalled the opening, so it is not bound.
-            // warmAllCopies = config.Bind(
-            //     section,
-            //     "Warm All Effect Copies",
-            //     false,
-            //     "At the start of a stage, instantiates inactive copies of every poolable effect, up to Warm Peak Copies each, instead of only the effects this run has already used. Copies are scene objects, so this runs after the loading screen, and it can stall the opening of a stage.");
+            if (SettingsProfiles.TakeFlag(config, section, "Warm Full Observed Peak"))
+            {
+                warmPeakCopies.Value = 20;
+            }
 
             cullSecondary = config.Bind(
                 section,
@@ -187,7 +176,7 @@ namespace ROR_O
                 section,
                 "Cull Distance",
                 55f,
-                OptionCopy.CullDistance);
+                SettingsProfiles.Range(OptionCopy.CullDistance, 10f, 200f));
 
             cullOffScreen = config.Bind(
                 section,
@@ -199,7 +188,7 @@ namespace ROR_O
                 section,
                 "Cull Interval",
                 4,
-                OptionCopy.CullInterval);
+                SettingsProfiles.Range(OptionCopy.CullInterval, 1, 20));
 
             showStatus = config.Bind(
                 section,
@@ -220,19 +209,27 @@ namespace ROR_O
                 OptionCopy.EffectLog);
 
             Profile = SettingsProfiles.Begin(config, section, OptionCopy.EffectProfile);
-            SettingsProfiles.Add(warmEffects, true, true, true);
-            SettingsProfiles.Add(keepPools, true, true, true);
-            SettingsProfiles.Add(keepCopiesActive, true, true, true);
+            SettingsProfiles.Add(warmEffects, false, false, false);
+            SettingsProfiles.Add(keepPools, false, false, false);
+            SettingsProfiles.Add(keepCopiesActive, false, false, false);
             SettingsProfiles.Add(activeParkLimit, 96, 96, 96);
-            SettingsProfiles.Add(warmFullPeak, false, false, false);
             SettingsProfiles.Add(warmShaders, false, false, false);
-            SettingsProfiles.Add(warmPeakCopies, 2, 4, 6);
-            // SettingsProfiles.Add(warmAllCopies, false, false, false);
+            SettingsProfiles.Add(warmPeakCopies, 2, 4, 2);
             SettingsProfiles.Add(cullSecondary, false, true, true);
-            SettingsProfiles.Add(cullDistance, 80f, 55f, 28f);
+            SettingsProfiles.Add(cullDistance, 80f, 55f, 30f);
             SettingsProfiles.Add(cullOffScreen, false, true, true);
-            SettingsProfiles.Add(cullInterval, 8, 4, 2);
+            SettingsProfiles.Add(cullInterval, 8, 4, 4);
             SettingsProfiles.End();
+            warmPeakCopies.SettingChanged += (_, __) =>
+            {
+                for (int i = 0; i < peakInUse.Length; i++)
+                {
+                    if (warmed[i] < PeakTarget(i))
+                    {
+                        EnqueueWarm(i);
+                    }
+                }
+            };
         }
 
         private static void LogStatus()
@@ -270,6 +267,12 @@ namespace ROR_O
         internal static void NoteEffectSpawned(EffectIndex effectIndex)
         {
             int index = (int)effectIndex;
+            if (KeepCopiesActive && ActiveParkLimit > 0 && index >= 0 && index < EffectCatalog.effectCount)
+            {
+                // The live pool uses EffectDef.prefab even when prefab preloading is off.
+                EffectPools.NotePrefabSpawn(EffectCatalog.GetEffectDef(effectIndex)?.prefab);
+            }
+
             if (warmEffects?.Value != true)
             {
                 return;
@@ -320,7 +323,6 @@ namespace ROR_O
                 counted = spawned.prefab;
             }
 
-            EffectPools.NotePrefabSpawn(counted);
             int inUse = EffectPools.CheckoutCount(counted);
             if (inUse <= peakInUse[index])
             {
@@ -405,6 +407,13 @@ namespace ROR_O
         private void Update()
         {
             MaybeLogStatus();
+            EffectPools.TrimActiveCopies(KeepCopiesActive ? ActiveParkLimit : 0);
+            if ((warmEffects?.Value != true || warmShaders?.Value != true) && (shaderCursor > 0 || warmRoot))
+            {
+                ForgetShaderWarmup(true);
+                LoadingProgress.Set("Effect shaders", 0, 0, false);
+            }
+
             if (warmEffects?.Value != true || !EffectCatalog.availability.available)
             {
                 return;
@@ -545,7 +554,7 @@ namespace ROR_O
                 }
 
                 queued[index] = false;
-                if (TryWarm(index))
+                if (TryWarm(index, PeakTarget(index)))
                 {
                     built++;
                     lastWarmTime = Time.unscaledTime;
@@ -619,7 +628,7 @@ namespace ROR_O
             }
 
             cullWasEnabled = true;
-            int interval = Clamp(cullInterval?.Value ?? 4, 1, 30);
+            int interval = cullInterval?.Value ?? 4;
             frame++;
             if (frame % interval != 0)
             {
@@ -639,7 +648,7 @@ namespace ROR_O
                 return;
             }
 
-            float distance = Mathf.Max(5f, cullDistance?.Value ?? 55f);
+            float distance = cullDistance?.Value ?? 55f;
             float stopSqr = distance * distance;
             float resume = distance * 0.75f;
             float resumeSqr = resume * resume;
@@ -1550,14 +1559,13 @@ namespace ROR_O
         }
 
 
-        private static bool TryWarm(int index)
+        private static bool TryWarm(int index, int target)
         {
             if (settled[index])
             {
                 return false;
             }
 
-            int target = PeakTarget(index);
             if (target == 0)
             {
                 return false;
@@ -1607,10 +1615,16 @@ namespace ROR_O
 
             string prefabName = prefab!.name;
 
-            // A combat spawn may already have left enough idle copies in this pool. Checking one
-            // out and returning it again builds nothing, so do not spend the checkout or count it.
-            int idleBefore = EffectPools.PoolIdleCount(prefab);
-            if (idleBefore >= target)
+            // Count both checked-out and idle copies against the observed concurrency.
+            // A checkout pops idle copies first. Hold those plus one new copy, then yield
+            // so even a peak of 20 respects the configured per-frame build limit.
+            if (def.prefab)
+            {
+                prefab = def.prefab;
+            }
+
+            int totalBefore = EffectPools.PoolTotalCount(prefab);
+            if (totalBefore >= target)
             {
                 if (warmed[index] == 0)
                 {
@@ -1621,11 +1635,7 @@ namespace ROR_O
                 return false;
             }
 
-            // GetObject pops an idle copy when one exists, so a checkout returned at once reuses
-            // the same copy every time. Holding every checkout until the target is reached is
-            // what forces the pool to instantiate distinct copies for Warm Instances above one.
-            int need = target - idleBefore;
-            int totalBefore = EffectPools.PoolTotalCount(prefab);
+            int need = EffectPools.PoolIdleCount(prefab) + 1;
             int checkoutBefore = EffectPools.CheckoutCount(prefab);
             bool wasActive = prefab.activeSelf;
             bool checkoutStarted = false;
@@ -1686,13 +1696,25 @@ namespace ROR_O
                 return false;
             }
 
-            if (warmed[index] == 0)
+            int available = EffectPools.PoolTotalCount(prefab);
+            if (warmed[index] == 0 && available > 0)
             {
                 warmedPrefabs++;
             }
 
-            warmed[index] = (byte)target;
+            warmed[index] = (byte)System.Math.Min(target, available);
             instancesBuilt += builtCopies;
+            if (available < target)
+            {
+                if (available <= totalBefore)
+                {
+                    settled[index] = true;
+                }
+                else
+                {
+                    EnqueueWarm(index);
+                }
+            }
 
             // One instantiate cannot be split, so a costly prefab earns a cooldown instead of
             // letting the next frame pay for another one right away.
@@ -1733,17 +1755,7 @@ namespace ROR_O
             return parked;
         }
 
-        private static int PeakCap()
-        {
-            // 20 is the game's own default pool capacity: a return past it destroys the copy,
-            // so building more than that ahead of time cannot be held anyway.
-            if (warmFullPeak?.Value == true)
-            {
-                return 20;
-            }
-
-            return Clamp(warmPeakCopies?.Value ?? 4, 0, 20);
-        }
+        private static int PeakCap() => warmPeakCopies?.Value ?? 4;
 
         private static int PeakTarget(int index)
         {
@@ -1771,7 +1783,10 @@ namespace ROR_O
 
             Vector3 delta = attributes.transform.position - cameraPosition;
             float distanceSqr = delta.sqrMagnitude;
-            bool tooFar = distanceSqr > (gate.secondaryStopped ? resumeSqr : stopSqr);
+            // Only distance culling has a return margin. Turning back toward an effect
+            // inside the cutoff should immediately restore its secondary systems.
+            bool tooFar = distanceSqr > (gate.beyondDistance ? resumeSqr : stopSqr);
+            gate.beyondDistance = tooFar;
             bool hidden = false;
             if (!tooFar && offScreen)
             {
@@ -1908,6 +1923,7 @@ namespace ROR_O
 
                 PlaySecondary(attributes.secondaryParticleSystem, attributes.optionalLights, gate);
                 gate.secondaryStopped = false;
+                gate.beyondDistance = false;
             }
 
             culledEffects = 0;
@@ -2001,6 +2017,7 @@ namespace ROR_O
     internal sealed class EffectCullState
     {
         internal bool secondaryStopped;
+        internal bool beyondDistance;
         internal bool[]? systemWasPlaying;
         internal bool[]? lightWasEnabled;
     }

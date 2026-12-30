@@ -17,7 +17,7 @@ try {
     try { $bytes = $reader.ReadBytes($dll.Length) } finally { $reader.Dispose() }
     $player = [Text.Encoding]::ASCII.GetString($bytes)
     $stand = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($debug))
-    foreach ($name in 'PerfAutotest','PerfRegression','PerfOverrides','ArmCosts','ReleaseCosts','CopyPlayerLoop') {
+    foreach ($name in 'PerfAutotest','PerfRegression','PerfOverrides','PerfExperimentChecks','CheckProfiles','ArmCosts','ReleaseCosts','CopyPlayerLoop') {
         if (!$stand.Contains($name) -or $player.Contains($name)) { throw "Check the build guards for $name" }
     }
     # String literals live in the UTF-16 user string heap, which can start at either byte offset.
@@ -40,8 +40,8 @@ $valid = @(
 )
 $events = @('Startup command cannot be used while cheats are disabled', 'Perf autotest measuring generic-ik.', "Perf autostart finished $id")
 
-function Assert-StandRejected([string]$Expected) {
-    try { & $launcher -Systems generic-ik -Report $report -LogPath $log }
+function Assert-StandRejected([string]$Expected, [string]$SystemId = 'generic-ik') {
+    try { & $launcher -Systems $SystemId -Report $report -LogPath $log }
     catch {
         if ($_.Exception.Message -like "$Expected*") { return }
         throw
@@ -53,6 +53,16 @@ try {
     Set-Content -LiteralPath $log -Value $events
     Set-Content -LiteralPath $report -Value $valid
     & $launcher -Systems generic-ik -Report $report -LogPath $log
+    foreach ($systemId in 'settings-profiles','effect-checks','trail-mesh','skip-clean-unet','parallel-snapshots') {
+        Set-Content -LiteralPath $report -Value ($valid.Replace('generic-ik', $systemId))
+        if ($systemId -eq 'settings-profiles') {
+            Assert-StandRejected 'Missing profile check' $systemId
+        } else {
+            Assert-StandRejected 'Missing functional check' $systemId
+        }
+    }
+    Set-Content -LiteralPath $report -Value ($valid.Replace('generic-ik', 'effect-cull'))
+    Assert-StandRejected 'Missing distant particle comparison' 'effect-cull'
     foreach ($case in @(
         @('400 frames', '299 frames', 'Short sample'),
         @('scene=golemplains', 'scene=title', 'Wrong scene'),
