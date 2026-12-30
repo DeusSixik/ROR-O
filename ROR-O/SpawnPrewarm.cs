@@ -27,13 +27,23 @@ namespace ROR_O
         // Same gate EffectRuntime uses: a frame that already ran long does not also start a preload.
         private const float HitchFrameSeconds = 0.033f;
 
-        private static readonly List<CharacterMaster> pending = new List<CharacterMaster>();
-        private static readonly HashSet<CharacterMaster> queued = new HashSet<CharacterMaster>();
+        private sealed class PendingMaster
+        {
+            internal readonly CharacterMaster Master;
+            internal readonly AssetLoadAhead Assets = new AssetLoadAhead();
+            internal readonly List<AssetReferenceGameObject> Displays = new List<AssetReferenceGameObject>();
+            internal readonly int QueuedFrame = Time.frameCount;
+            internal bool Incoming;
+
+            internal PendingMaster(CharacterMaster master)
+            {
+                Master = master;
+            }
+        }
+
+        private static readonly Queue<PendingMaster> pending = new Queue<PendingMaster>();
+        private static readonly Dictionary<CharacterMaster, PendingMaster> queued = new Dictionary<CharacterMaster, PendingMaster>();
         private static readonly HashSet<CharacterMaster> done = new HashSet<CharacterMaster>();
-        // Masters the server sent for the incoming stage while this peer was still under
-        // FadeToBlack. Scene load would normally reset the queue; OnSceneLoaded keeps them
-        // so the game can register the loads once activation no longer refuses them.
-        private static readonly HashSet<CharacterMaster> incomingMasters = new HashSet<CharacterMaster>();
         private static readonly HashSet<string> eliteDisplayPins = new HashSet<string>();
         private static readonly StringBuilder statusBuilder = new StringBuilder(256);
 
@@ -48,8 +58,6 @@ namespace ROR_O
 
         private const float LateSpawnImmunitySeconds = 5f;
 
-        private static int cursor;
-        private static readonly Dictionary<int, int> assetKickFrame = new Dictionary<int, int>();
         private static int warmedSinceLog;
         private static int stageListed;
         private static int stageQueued;
@@ -132,18 +140,23 @@ namespace ROR_O
             RORO.GlobalLogger?.LogInfo(statusText.Replace('\n', ' '));
         }
 
-        private static bool Enqueue(CharacterMaster master)
+        private static bool Enqueue(CharacterMaster master, bool incoming = false)
         {
-            if (!master || done.Contains(master) || !queued.Add(master))
+            if (!master || (!incoming && done.Contains(master)))
             {
                 return false;
             }
 
-            pending.Add(master);
-            // The read starts as soon as the master is known. Registration with the game waits
-            // for a later frame, and only once the read has finished.
-            EnqueueMasterAssets(master);
-            assetKickFrame[master.GetInstanceID()] = Time.frameCount;
+            if (queued.TryGetValue(master, out PendingMaster? existing))
+            {
+                existing.Incoming |= incoming;
+                return false;
+            }
+
+            var item = new PendingMaster(master) { Incoming = incoming };
+            queued.Add(master, item);
+            pending.Enqueue(item);
+            CollectAssets(item);
             return true;
         }
 
@@ -160,12 +173,12 @@ namespace ROR_O
             SceneManager.sceneLoaded -= OnSceneLoaded;
             Run.onRunDestroyGlobal -= OnRunDestroy;
             ResetQueue();
-            AssetLoadAhead.ReleaseAll();
         }
 
         private static void OnRunDestroy(Run run)
         {
-            AssetLoadAhead.ReleaseAll();
+            ResetQueue();
+            eliteDisplayPins.Clear();
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -182,32 +195,28 @@ namespace ROR_O
                 eliteDisplayPins.Clear();
             }
 
-            // Fires before Start on the new scene, so the stage list and the network preload
-            // message are still ahead of this. Drop the previous stage and preload the next one.
-            // Masters whose loads were started under FadeToBlack stay queued: the game still has
-            // to register them, and that call does nothing until the scene has activated.
-            if (incomingMasters.Count == 0)
-            {
-                ResetQueue();
-                return;
-            }
-
-            var keepPending = new List<CharacterMaster>(incomingMasters);
-            ResetQueue();
-            foreach (CharacterMaster master in keepPending)
-            {
-                Enqueue(master);
-            }
+            // Retain the actual in-flight reads for masters requested during FadeToBlack.
+            ResetQueue(keepIncoming: Enabled);
         }
 
-        private static void ResetQueue()
+        private static void ResetQueue(bool keepIncoming = false)
         {
-            pending.Clear();
-            queued.Clear();
+            int count = pending.Count;
+            for (int i = 0; i < count; i++)
+            {
+                PendingMaster item = pending.Dequeue();
+                if (keepIncoming && item.Incoming && item.Master)
+                {
+                    item.Incoming = false;
+                    pending.Enqueue(item);
+                    continue;
+                }
+
+                queued.Remove(item.Master);
+                item.Assets.Release();
+            }
+
             done.Clear();
-            incomingMasters.Clear();
-            assetKickFrame.Clear();
-            cursor = 0;
             warmedSinceLog = 0;
             stageListed = 0;
             stageQueued = 0;
@@ -239,6 +248,11 @@ namespace ROR_O
         private void Update()
         {
             MaybeLogStatus();
+            if (!Enabled && pending.Count > 0)
+            {
+                ResetQueue();
+            }
+
             if (!Enabled || LoadingPhase.IsStartupSplash(SceneManager.GetActiveScene().name))
             {
                 sceneHold = false;
@@ -249,7 +263,7 @@ namespace ROR_O
             // during the fade and, once the stage is in, waits if the read is not finished.
             // Registration waits until that read is done, and never on the frame that started it.
             bool loading = LoadingPhase.IsLoading;
-            sceneHold = loading && cursor < pending.Count;
+            sceneHold = loading && pending.Count > 0;
             if (!loading && skipLongFrames?.Value == true && Time.unscaledDeltaTime > HitchFrameSeconds)
             {
                 longSkips++;
@@ -261,29 +275,26 @@ namespace ROR_O
             int processed = 0;
             if (!loading)
             {
-                int scanned = 0;
-                int limit = pending.Count - cursor;
-                while (processed < budget && scanned < limit && cursor < pending.Count)
+                int remaining = pending.Count;
+                while (processed < budget && remaining-- > 0 && !LoadingPhase.BudgetExpired(frameStart, processed))
                 {
-                    CharacterMaster master = pending[cursor];
-                    scanned++;
+                    PendingMaster item = pending.Dequeue();
+                    CharacterMaster master = item.Master;
+                    if (master && (item.QueuedFrame == Time.frameCount || !item.Assets.IsSettled()))
+                    {
+                        pending.Enqueue(item);
+                        continue;
+                    }
+
+                    queued.Remove(master);
                     if (!master)
                     {
-                        cursor++;
+                        item.Assets.Release();
                         missing++;
                         continue;
                     }
 
-                    int id = master.GetInstanceID();
-                    bool startedThisFrame = assetKickFrame.TryGetValue(id, out int kickFrame) && kickFrame == Time.frameCount;
-                    if (startedThisFrame || !MasterAssetsReady(master))
-                    {
-                        pending.RemoveAt(cursor);
-                        pending.Add(master);
-                        continue;
-                    }
-
-                    WarmOne();
+                    WarmOne(item);
                     processed++;
                 }
             }
@@ -291,13 +302,11 @@ namespace ROR_O
             AssetLoadAhead.Pump(frameStart, processed);
             PublishProgress();
 
-            if (loading || cursor < pending.Count)
+            if (loading || pending.Count > 0)
             {
                 return;
             }
 
-            pending.Clear();
-            cursor = 0;
             if (warmedSinceLog > 0)
             {
                 RORO.GlobalLogger?.LogInfo($"Stage spawn prewarm finished: {warmedSinceLog} masters.");
@@ -355,25 +364,23 @@ namespace ROR_O
             GUI.Label(new Rect(16f, top, 760f, 160f), statusText, statusStyle);
         }
 
-        private static void WarmOne()
+        private static void WarmOne(PendingMaster item)
         {
-            CharacterMaster master = pending[cursor];
-            cursor++;
-            queued.Remove(master);
-            if (!master)
-            {
-                missing++;
-                return;
-            }
-
+            CharacterMaster master = item.Master;
             long started = Stopwatch.GetTimestamp();
             done.Add(master);
-            assetKickFrame.Remove(master.GetInstanceID());
-            master.PreloadAssets();
-            long preloaded = Stopwatch.GetTimestamp();
-            PinEliteDisplays(master);
-            // The game's loader now holds these. Dropping the extra handle leaves that one in place.
-            ReleaseMasterAssets(master);
+            long preloaded;
+            try
+            {
+                master.PreloadAssets();
+                preloaded = Stopwatch.GetTimestamp();
+                PinEliteDisplays(item.Displays);
+            }
+            finally
+            {
+                item.Assets.Release();
+            }
+
             long finished = Stopwatch.GetTimestamp();
             if (HitchProbes.Armed)
             {
@@ -396,7 +403,7 @@ namespace ROR_O
 
         private static void PublishProgress()
         {
-            int left = pending.Count > cursor ? pending.Count - cursor : 0;
+            int left = pending.Count;
             int total = warmed + left;
             // Nothing queued and nothing warmed. Publishing 0/0 still creates the lines, and a
             // line at zero that is not working stays on screen. The menu was showing that.
@@ -412,51 +419,29 @@ namespace ROR_O
             }
         }
 
-        private enum AssetVisit
+        private static void CollectReference<T>(AssetOrDirectReference<T>? reference, AssetLoadAhead assets) where T : UnityEngine.Object
         {
-            Enqueue,
-            Release,
-            Ready
+            if (reference?.address != null && !reference.IsLoaded())
+            {
+                assets.Add(reference.address);
+            }
         }
 
-        private static void EnqueueMasterAssets(CharacterMaster master)
+        // Snapshot the game's preload walk once. Release exactly these references even if the
+        // game loads one independently or the master is destroyed before registration.
+        private static void CollectAssets(PendingMaster item)
         {
-            VisitMasterAssets(master, AssetVisit.Enqueue);
-        }
-
-        private static void ReleaseMasterAssets(CharacterMaster master)
-        {
-            VisitMasterAssets(master, AssetVisit.Release);
-        }
-
-        // True when every address this master needs has finished reading, or was already in memory.
-        private static bool MasterAssetsReady(CharacterMaster master)
-        {
-            return VisitMasterAssets(master, AssetVisit.Ready);
-        }
-
-        // Same addresses CharacterBody.PreloadAssets and the skin preload walk ask the game to load.
-        // Enqueue only starts an Addressables read. Release drops our handle after the game has its own.
-        private static bool VisitMasterAssets(CharacterMaster master, AssetVisit visit)
-        {
-            GameObject? bodyPrefab = master.bodyPrefab;
+            AssetLoadAhead assets = item.Assets;
+            GameObject? bodyPrefab = item.Master.bodyPrefab;
             if (!bodyPrefab || !bodyPrefab.TryGetComponent(out ModelLocator? locator) || locator == null || !locator.modelTransform)
             {
-                return true;
+                return;
             }
 
-            bool ready = true;
             if (locator.modelTransform.TryGetComponent(out ModelSkinController? skins) && skins != null)
             {
-                if (!VisitReference(skins.animatorControllerRef, visit))
-                {
-                    ready = false;
-                }
-
-                if (!VisitReference(skins.avatarRef, visit))
-                {
-                    ready = false;
-                }
+                CollectReference(skins.animatorControllerRef, assets);
+                CollectReference(skins.avatarRef, assets);
 
                 SkinDef[]? skinDefs = skins.skins;
                 if (skinDefs != null)
@@ -472,107 +457,37 @@ namespace ROR_O
 
                         foreach (SkinDef.MeshReplacementTemplate template in runtime.meshReplacementTemplates)
                         {
-                            if (!VisitReference(template.meshReference, visit))
-                            {
-                                ready = false;
-                            }
+                            CollectReference(template.meshReference, assets);
                         }
 
                         foreach (SkinDef.RendererInfoTemplate template in runtime.rendererInfoTemplates)
                         {
-                            if (!VisitReference(template.materialReference, visit))
-                            {
-                                ready = false;
-                            }
+                            CollectReference(template.materialReference, assets);
                         }
 
                         foreach (SkinDef.GhostReplacementTemplate template in runtime.ghostReplacementTemplates)
                         {
-                            if (!VisitReference(template.ghostReference, visit))
-                            {
-                                ready = false;
-                            }
+                            CollectReference(template.ghostReference, assets);
                         }
 
                         foreach (SkinDef.GameObjectActivationTemplate template in runtime.gameObjectActivationTemplates)
                         {
-                            if (!VisitReference(template.prefabReference, visit))
-                            {
-                                ready = false;
-                            }
+                            CollectReference(template.prefabReference, assets);
                         }
                     }
                 }
             }
 
-            if (!VisitEliteDisplays(master, visit))
-            {
-                ready = false;
-            }
-
-            return ready;
-        }
-
-        private static bool VisitReference<T>(AssetOrDirectReference<T>? reference, AssetVisit visit) where T : UnityEngine.Object
-        {
-            if (reference == null)
-            {
-                return true;
-            }
-
-            AssetReferenceT<T>? address = reference.address;
-            if (address == null || !address.RuntimeKeyIsValid())
-            {
-                return true;
-            }
-
-            if (visit != AssetVisit.Release && reference.IsLoaded())
-            {
-                return true;
-            }
-
-            if (visit == AssetVisit.Release)
-            {
-                // Release even when the game has since finished the load. Skipping that would
-                // keep our handle, and the asset would outlive the game's own preload.
-                AssetLoadAhead.Release(address);
-                return true;
-            }
-
-            if (visit == AssetVisit.Enqueue)
-            {
-                AssetLoadAhead.Enqueue(address);
-                return true;
-            }
-
-            if (!AssetLoadAhead.IsSettled(address))
-            {
-                AssetLoadAhead.Enqueue(address);
-                return false;
-            }
-
-            return true;
-        }
-
-        private static bool VisitEliteDisplays(CharacterMaster master, AssetVisit visit)
-        {
             if (!EliteCatalog.availability.available)
             {
-                return true;
-            }
-
-            GameObject? bodyPrefab = master.bodyPrefab;
-            if (!bodyPrefab || !bodyPrefab.TryGetComponent(out ModelLocator? locator) || locator == null || !locator.modelTransform)
-            {
-                return true;
+                return;
             }
 
             if (!locator.modelTransform.TryGetComponent(out CharacterModel? model) || model == null || !model.itemDisplayRuleSet)
             {
-                return true;
+                return;
             }
 
-            bool ready = true;
             ItemDisplayRuleSet ruleSet = model.itemDisplayRuleSet;
             foreach (EliteIndex eliteIndex in EliteCatalog.eliteList)
             {
@@ -591,32 +506,13 @@ namespace ROR_O
                 for (int i = 0; i < group.rules.Length; i++)
                 {
                     AssetReferenceGameObject? address = group.rules[i].followerPrefabAddress;
-                    if (address == null || !address.RuntimeKeyIsValid())
+                    if (address != null && address.RuntimeKeyIsValid() && !eliteDisplayPins.Contains(address.RuntimeKey.ToString()))
                     {
-                        continue;
-                    }
-
-                    if (visit == AssetVisit.Release)
-                    {
-                        AssetLoadAhead.Release(address);
-                        continue;
-                    }
-
-                    if (visit == AssetVisit.Enqueue)
-                    {
-                        AssetLoadAhead.Enqueue(address);
-                        continue;
-                    }
-
-                    if (!AssetLoadAhead.IsSettled(address))
-                    {
-                        AssetLoadAhead.Enqueue(address);
-                        ready = false;
+                        item.Displays.Add(address);
+                        assets.Add(address);
                     }
                 }
             }
-
-            return ready;
         }
 
         // An elite is equipment on an ordinary spawn, so there is no elite master to preload.
@@ -624,62 +520,24 @@ namespace ROR_O
         // elite equipment. Pinning the display prefabs in every available elite rule of this
         // body turns that spawn-time WaitForCompletion into a load that already happened.
         // Pins are run-scoped and each address is requested once per run.
-        private static void PinEliteDisplays(CharacterMaster master)
+        private static void PinEliteDisplays(List<AssetReferenceGameObject> displays)
         {
-            if (!EliteCatalog.availability.available)
+            foreach (AssetReferenceGameObject address in displays)
             {
-                return;
-            }
-
-            GameObject? bodyPrefab = master.bodyPrefab;
-            if (!bodyPrefab || !bodyPrefab.TryGetComponent(out ModelLocator? locator) || locator == null || !locator.modelTransform)
-            {
-                return;
-            }
-
-            if (!locator.modelTransform.TryGetComponent(out CharacterModel? model) || model == null || !model.itemDisplayRuleSet)
-            {
-                return;
-            }
-
-            ItemDisplayRuleSet ruleSet = model.itemDisplayRuleSet;
-            foreach (EliteIndex eliteIndex in EliteCatalog.eliteList)
-            {
-                EliteDef? eliteDef = EliteCatalog.GetEliteDef(eliteIndex);
-                if (eliteDef == null || !eliteDef.eliteEquipmentDef || !eliteDef.IsAvailable())
+                string key = address.RuntimeKey.ToString();
+                if (!eliteDisplayPins.Add(key))
                 {
                     continue;
                 }
 
-                DisplayRuleGroup group = ruleSet.GetEquipmentDisplayRuleGroup(eliteDef.eliteEquipmentDef.equipmentIndex);
-                if (group.rules == null)
+                AsyncOperationHandle<GameObject> handle = EffectPools.PinAddress(new AssetReferenceT<GameObject>(address.AssetGUID));
+                if (!handle.IsValid())
                 {
+                    eliteDisplayPins.Remove(key);
                     continue;
                 }
 
-                for (int i = 0; i < group.rules.Length; i++)
-                {
-                    AssetReferenceGameObject? address = group.rules[i].followerPrefabAddress;
-                    if (address == null || !address.RuntimeKeyIsValid())
-                    {
-                        continue;
-                    }
-
-                    string key = address.RuntimeKey.ToString();
-                    if (!eliteDisplayPins.Add(key))
-                    {
-                        continue;
-                    }
-
-                    AsyncOperationHandle<GameObject> handle = EffectPools.PinAddress(new AssetReferenceT<GameObject>(address.AssetGUID));
-                    if (!handle.IsValid())
-                    {
-                        eliteDisplayPins.Remove(key);
-                        continue;
-                    }
-
-                    eliteDisplays++;
-                }
+                eliteDisplays++;
             }
         }
 
@@ -738,7 +596,7 @@ namespace ROR_O
 
         private static void RefreshStatus()
         {
-            int left = pending.Count > cursor ? pending.Count - cursor : 0;
+            int left = pending.Count;
             int stageBodies = stageListed - bossesListed;
             if (stageBodies < 0)
             {
@@ -771,9 +629,9 @@ namespace ROR_O
             AppendTenths(statusBuilder, maxMs);
             statusBuilder.Append("  avg ");
             AppendTenths(statusBuilder, warmed > 0 ? totalMs / warmed : 0f);
-            if (left > 0 && pending[cursor])
+            if (left > 0 && pending.Peek().Master)
             {
-                statusBuilder.Append("  next ").Append(pending[cursor].name);
+                statusBuilder.Append("  next ").Append(pending.Peek().Master.name);
             }
 
             statusText = statusBuilder.ToString();
@@ -815,13 +673,9 @@ namespace ROR_O
                 {
                     networkListed++;
                     GameObject prefab = MasterCatalog.GetMasterPrefab(index);
-                    if (prefab && prefab.TryGetComponent(out CharacterMaster master) && Enqueue(master))
+                    if (prefab && prefab.TryGetComponent(out CharacterMaster master) && Enqueue(master, LoadingPhase.IsLoading))
                     {
                         networkQueued++;
-                        if (LoadingPhase.IsLoading)
-                        {
-                            incomingMasters.Add(master);
-                        }
                     }
                 }
 

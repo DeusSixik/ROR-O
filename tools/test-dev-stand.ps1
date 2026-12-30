@@ -20,6 +20,11 @@ try {
     foreach ($name in 'PerfAutotest','PerfRegression','PerfOverrides','ArmCosts','ReleaseCosts','CopyPlayerLoop') {
         if (!$stand.Contains($name) -or $player.Contains($name)) { throw "Check the build guards for $name" }
     }
+    # String literals live in the UTF-16 user string heap, which can start at either byte offset.
+    foreach ($marker in 'Dev stand asset batch released', 'Dev stand Steam P2P') {
+        $literal = [Text.Encoding]::ASCII.GetString([Text.Encoding]::Unicode.GetBytes($marker))
+        if (!$stand.Contains($literal) -or $player.Contains($literal)) { throw "Check the build guards for $marker" }
+    }
 }
 finally { $zip.Dispose() }
 

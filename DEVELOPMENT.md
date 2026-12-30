@@ -86,6 +86,19 @@ Use comma-separated IDs from [the catalog](ROR-O/debug/PerfAutotestCatalog.cs). 
 
 For interactive use with a deployed Debug DLL, press **F8** to select rows. **Automatic** requires an offline start. **Semi-automatic** leaves travel and load to you. Follow the prompt and press **F9** to sample. A selected stage load can also start recording on scene arrival. **F10** stops the queue. Legacy Debug launches can still read a one-shot `BepInEx/PerfAutotest/autostart.txt` with one ID per line.
 
+### Stage prewarm and Steam P2P
+
+Run with **Prewarm Stage Spawns** and **Threaded Steam P2P** enabled.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems spawn-prewarm,asset-load-ahead,network-animator,steam-p2p
+```
+
+- Check `Stage spawn prewarm finished` and `Dev stand asset batch released` in the game log. The latter counts typed load attempts and references that reused an existing request, including repeats within one skin set. Check for load failures separately. On a second stage, verify that monsters common to both stages still finish prewarming.
+- The animator comparison should report both vanilla and patched samples. Use a moving player with a networked animator to verify animation delivery on another client.
+- Compare `Dev stand Steam P2P` polls with elapsed milliseconds at shutdown. This includes every channel. The worker requests 16 ms between idle gameplay polls and 2 ms during traffic and for one second afterwards. Timer granularity affects the actual interval.
+- For the multiplayer check, host a Steam lobby, join from a second machine, play through a stage change, disconnect and rejoin. Check that the second player spawns once, movement resumes and the worker shuts down without a timeout. Confirm nonzero sent and received counts on the client and inspect any rejected packets.
+
 ### Reading results
 
 The launcher prints the exact path under `BepInEx/PerfAutotest/PerfAutotest_<run-id>.txt`. Keep a copy of `BepInEx/LogOutput.log` before launching the next run. A failed or incomplete run exits nonzero. Recheck a saved report without starting the game using the original system list and `-Report "path\to\PerfAutotest_<run-id>.txt"`. Add `-LogPath "path\to\LogOutput.log"` to verify the matching completion marker and check for rejected commands during measurement.

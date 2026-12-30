@@ -27,7 +27,7 @@ namespace ROR_O.patches
 
         private static readonly SendMessageDelegate SendMessage =
             AccessTools.MethodDelegate<SendMessageDelegate>(
-                AccessTools.Method(typeof(NetworkAnimator), "SendMessage"));
+                AccessTools.DeclaredMethod(typeof(NetworkAnimator), "SendMessage", new[] { typeof(short), typeof(MessageBase) }));
 
         private static readonly WriterBackedAnimationMessage CachedMessage = new WriterBackedAnimationMessage();
 
@@ -97,7 +97,7 @@ namespace ROR_O.patches
 
         private static readonly SendMessageDelegate SendMessage =
             AccessTools.MethodDelegate<SendMessageDelegate>(
-                AccessTools.Method(typeof(NetworkAnimator), "SendMessage"));
+                AccessTools.DeclaredMethod(typeof(NetworkAnimator), "SendMessage", new[] { typeof(short), typeof(MessageBase) }));
 
         private static readonly WriterBackedAnimationParametersMessage CachedMessage =
             new WriterBackedAnimationParametersMessage();

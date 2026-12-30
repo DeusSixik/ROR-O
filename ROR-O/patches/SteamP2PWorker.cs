@@ -35,13 +35,14 @@ namespace ROR_O.patches
         public static extern void ReleaseCurrentThreadMemory();
     }
 
-    // Runs every ISteamNetworking call of the client interface on one background thread. Sends, session closes and
-    // session accepts share one FIFO queue so Steam sees them in the same order vanilla issues them; received packets
-    // are handed back to the main thread, which still runs all UNet and game code.
+    // Client sends and closes share a FIFO. The main thread dispatches packets and handles
+    // session requests synchronously. Never block the worker on a callback that can call Stop.
     internal sealed unsafe class SteamP2PWorker
     {
-        // The main thread takes received packets once per frame, so polling faster only burns Steam calls.
         private const long ReceivePollIntervalMilliseconds = 2;
+        private const long IdleReceivePollIntervalMilliseconds = 16;
+        private const long ActiveWindowMilliseconds = 1000;
+        private const int PacketsPerChannel = 64;
         private const long IdleChannelSweepMilliseconds = 250;
         private const long ReleaseThreadMemoryMilliseconds = 1000;
         private const long BlockedPeerTimeoutMilliseconds = 5000;
@@ -84,6 +85,7 @@ namespace ROR_O.patches
 
         private static bool bindingFailed;
         private static bool threadedSteamWasEnabled;
+        [ThreadStatic]
         private static int directCallDepth;
 
         public static SteamP2PWorker? Active { get; private set; }
@@ -92,6 +94,8 @@ namespace ROR_O.patches
         private readonly IntPtr steamNetworking;
         private readonly Thread thread;
         private readonly AutoResetEvent wake = new AutoResetEvent(false);
+        private readonly object interfaceLock = new object();
+        private int pollRequested;
         private readonly object commandLock = new object();
         private readonly object packetLock = new object();
         private readonly object poolLock = new object();
@@ -109,6 +113,10 @@ namespace ROR_O.patches
         private volatile bool running = true;
         private volatile Exception? fault;
 
+#if DEBUG
+        // Dev-only. Owned by the worker until Join.
+        private long receivePolls;
+#endif
         private long packetsSent;
         private long packetsReceived;
         private long sendFailures;
@@ -134,16 +142,35 @@ namespace ROR_O.patches
         // to finish before that callback returns. Those calls must not wait on this thread.
         public static bool DirectCalls => directCallDepth > 0;
 
-        public static void BeginDirectCalls()
+        internal static SteamP2PWorker? EnterSession(Networking networking, bool direct)
         {
-            directCallDepth++;
+            SteamP2PWorker? worker = Active;
+            if (worker == null || !ReferenceEquals(worker.owner, networking))
+            {
+                return null;
+            }
+
+            Monitor.Enter(worker.interfaceLock);
+            if (direct)
+            {
+                directCallDepth++;
+            }
+
+            return worker;
         }
 
-        public static void EndDirectCalls()
+        internal void ExitSession(bool direct)
         {
-            if (directCallDepth > 0)
+            if (direct)
             {
                 directCallDepth--;
+            }
+
+            Monitor.Exit(interfaceLock);
+            if (direct && running)
+            {
+                Interlocked.Exchange(ref pollRequested, 1);
+                wake.Set();
             }
         }
 
@@ -394,6 +421,13 @@ namespace ROR_O.patches
                 RORO.GlobalLogger?.LogWarning("Steam P2P I/O thread did not stop in time.");
             }
 
+#if DEBUG
+            // Dev-only. Report the polling rate across all channels.
+            if (joined)
+            {
+                RORO.GlobalLogger?.LogInfo($"Dev stand Steam P2P: polls={receivePolls} elapsedMs={workerClock.ElapsedMilliseconds}");
+            }
+#endif
             if (dispatchRemaining)
             {
                 lock (packetLock)
@@ -413,6 +447,7 @@ namespace ROR_O.patches
 
         private void Run()
         {
+            long activeUntil = 0;
             long nextReceiveTime = 0;
             long nextSweepTime = 0;
             long nextReleaseTime = ReleaseThreadMemoryMilliseconds;
@@ -420,13 +455,19 @@ namespace ROR_O.patches
             {
                 while (running)
                 {
+                    bool active = blockedPeers.Count > 0 || Interlocked.Exchange(ref pollRequested, 0) != 0;
                     RetryBlockedPeers();
-                    ExecuteCommands();
+                    active |= ExecuteCommands();
 
                     long now = workerClock.ElapsedMilliseconds;
+                    if (active)
+                    {
+                        activeUntil = now + ActiveWindowMilliseconds;
+                        nextReceiveTime = Math.Min(nextReceiveTime, now + ReceivePollIntervalMilliseconds);
+                    }
+
                     if (now >= nextReceiveTime)
                     {
-                        nextReceiveTime = now + ReceivePollIntervalMilliseconds;
                         bool sweepIdleChannels = now >= nextSweepTime;
                         if (sweepIdleChannels)
                         {
@@ -436,11 +477,27 @@ namespace ROR_O.patches
                         int[] channels = listenChannels;
                         for (int i = 0; i < channels.Length; i++)
                         {
-                            if (sweepIdleChannels || channels[i] == GameplayChannel)
+                            int channel = channels[i];
+                            if (!sweepIdleChannels && channel != GameplayChannel)
                             {
-                                ReceiveAll(channels[i]);
+                                continue;
+                            }
+
+                            int received = ReceiveBatch(channel);
+                            if (received > 0)
+                            {
+                                activeUntil = now + ActiveWindowMilliseconds;
+                            }
+
+                            // Continue a full secondary channel on the next poll, after sends get a turn.
+                            if (received == PacketsPerChannel && channel != GameplayChannel)
+                            {
+                                nextSweepTime = now;
                             }
                         }
+
+                        // A single empty read between two gameplay packets does not mean the session is idle.
+                        nextReceiveTime = now + (now < activeUntil ? ReceivePollIntervalMilliseconds : IdleReceivePollIntervalMilliseconds);
                     }
 
                     if (now >= nextReleaseTime)
@@ -450,11 +507,11 @@ namespace ROR_O.patches
                     }
 
                     long untilReceive = nextReceiveTime - workerClock.ElapsedMilliseconds;
-                    int timeout = blockedPeers.Count > 0 ? 1 : (int)Math.Max(1, Math.Min(untilReceive, ReceivePollIntervalMilliseconds));
+                    int timeout = blockedPeers.Count > 0 ? 1 : (int)Math.Max(1, Math.Min(untilReceive, IdleReceivePollIntervalMilliseconds));
                     wake.WaitOne(timeout);
                 }
 
-                ExecuteCommands();
+                // Stop drains the remaining commands after Join, including a close from a callback.
                 SteamP2PNative.ReleaseCurrentThreadMemory();
             }
             catch (Exception exception)
@@ -463,9 +520,16 @@ namespace ROR_O.patches
             }
         }
 
-        private void ExecuteCommands()
+        private bool ExecuteCommands()
         {
-            DrainExecutingCommands();
+            // On contention the front command stays queued, including unreliable sends.
+            // Never swap it behind newer commands.
+            bool active = executingCommands.Count > 0;
+            if (active && !DrainExecutingCommands())
+            {
+                return true;
+            }
+
             lock (commandLock)
             {
                 Queue<Command> swap = pendingCommands;
@@ -473,42 +537,61 @@ namespace ROR_O.patches
                 executingCommands = swap;
             }
 
-            DrainExecutingCommands();
+            if (executingCommands.Count > 0)
+            {
+                DrainExecutingCommands();
+                return true;
+            }
+
+            return active;
         }
 
-        private void DrainExecutingCommands()
+        private bool DrainExecutingCommands()
         {
-            while (executingCommands.Count > 0)
+            while (executingCommands.Count > 0 && Monitor.TryEnter(interfaceLock))
             {
-                Command command = executingCommands.Dequeue();
-                switch (command.Kind)
+                try
                 {
-                    case CommandKind.Send:
-                        if (IsReliable(command) && blockedPeers.TryGetValue(command.SteamId, out BlockedPeer? blocked))
-                        {
-                            blocked.Commands.Enqueue(command);
-                        }
-                        else if (!TrySend(command))
-                        {
-                            if (IsReliable(command))
-                            {
-                                blocked = new BlockedPeer { LastProgressTime = workerClock.ElapsedMilliseconds };
-                                blocked.Commands.Enqueue(command);
-                                blockedPeers.Add(command.SteamId, blocked);
-                            }
-                            else
-                            {
-                                Interlocked.Increment(ref sendFailures);
-                                ReleaseCommand(command);
-                            }
-                        }
-
-                        break;
-                    case CommandKind.Close:
-                        DropBlockedPeer(command.SteamId);
-                        SteamP2PNative.CloseP2PSessionWithUser(steamNetworking, command.SteamId);
-                        break;
+                    ExecuteCommand(executingCommands.Dequeue());
                 }
+                finally
+                {
+                    Monitor.Exit(interfaceLock);
+                }
+            }
+
+            return executingCommands.Count == 0;
+        }
+
+        private void ExecuteCommand(Command command)
+        {
+            switch (command.Kind)
+            {
+                case CommandKind.Send:
+                    if (IsReliable(command) && blockedPeers.TryGetValue(command.SteamId, out BlockedPeer? blocked))
+                    {
+                        blocked.Commands.Enqueue(command);
+                    }
+                    else if (!TrySend(command))
+                    {
+                        if (IsReliable(command))
+                        {
+                            blocked = new BlockedPeer { LastProgressTime = workerClock.ElapsedMilliseconds };
+                            blocked.Commands.Enqueue(command);
+                            blockedPeers.Add(command.SteamId, blocked);
+                        }
+                        else
+                        {
+                            Interlocked.Increment(ref sendFailures);
+                            ReleaseCommand(command);
+                        }
+                    }
+
+                    break;
+                case CommandKind.Close:
+                    DropBlockedPeer(command.SteamId);
+                    SteamP2PNative.CloseP2PSessionWithUser(steamNetworking, command.SteamId);
+                    break;
             }
         }
 
@@ -526,8 +609,25 @@ namespace ROR_O.patches
             foreach (KeyValuePair<ulong, BlockedPeer> pair in blockedPeers)
             {
                 BlockedPeer blocked = pair.Value;
-                while (blocked.Commands.Count > 0 && TrySend(blocked.Commands.Peek()))
+                while (blocked.Commands.Count > 0)
                 {
+                    if (!Monitor.TryEnter(interfaceLock))
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        if (!TrySend(blocked.Commands.Peek()))
+                        {
+                            break;
+                        }
+                    }
+                    finally
+                    {
+                        Monitor.Exit(interfaceLock);
+                    }
+
                     blocked.Commands.Dequeue();
                     blocked.LastProgressTime = now;
                 }
@@ -589,23 +689,38 @@ namespace ROR_O.patches
             }
         }
 
-        private void ReceiveAll(int channel)
+        private int ReceiveBatch(int channel)
         {
-            while (running && SteamP2PNative.IsP2PPacketAvailable(steamNetworking, out uint size, channel))
+            int count = 0;
+            while (running && count < PacketsPerChannel && Monitor.TryEnter(interfaceLock))
             {
-                byte[] buffer = RentBuffer((int)size);
-                bool read;
+                byte[] buffer;
                 uint length;
                 ulong sender;
-                fixed (byte* destination = buffer)
+                try
                 {
-                    read = SteamP2PNative.ReadP2PPacket(steamNetworking, (IntPtr)destination, size, out length, out sender, channel);
-                }
+#if DEBUG
+                    // Dev-only. Count native availability checks, including empty reads.
+                    receivePolls++;
+#endif
+                    if (!SteamP2PNative.IsP2PPacketAvailable(steamNetworking, out uint size, channel))
+                    {
+                        break;
+                    }
 
-                if (!read)
+                    buffer = RentBuffer((int)size);
+                    fixed (byte* destination = buffer)
+                    {
+                        if (!SteamP2PNative.ReadP2PPacket(steamNetworking, (IntPtr)destination, size, out length, out sender, channel))
+                        {
+                            ReturnBuffer(buffer);
+                            break;
+                        }
+                    }
+                }
+                finally
                 {
-                    ReturnBuffer(buffer);
-                    return;
+                    Monitor.Exit(interfaceLock);
                 }
 
                 lock (packetLock)
@@ -620,7 +735,10 @@ namespace ROR_O.patches
                 }
 
                 Interlocked.Increment(ref packetsReceived);
+                count++;
             }
+
+            return count;
         }
 
         private byte[] RentBuffer(int size)

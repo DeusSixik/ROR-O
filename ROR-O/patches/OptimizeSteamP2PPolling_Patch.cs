@@ -161,21 +161,29 @@ namespace ROR_O.patches
         // Joining creates the connection inside this callback. That constructor closes any stale session and sends
         // the first reply, and Facepunch accepts only after OnIncomingConnection returns. Running those calls later
         // on the I/O thread lets the peer connect twice, so the second AddPlayer hits a connection that is already ready.
-        private static void Prefix(Networking __instance, ref bool __state)
+        private static void Prefix(Networking __instance, out SteamP2PWorker? __state)
         {
-            __state = SteamP2PWorker.Active != null && SteamP2PWorker.IsBoundTo(__instance);
-            if (__state)
-            {
-                SteamP2PWorker.BeginDirectCalls();
-            }
+            __state = SteamP2PWorker.EnterSession(__instance, direct: true);
         }
 
-        private static void Postfix(bool __state)
+        // The callback may throw or dispose its binding. Always release the original worker.
+        private static void Finalizer(SteamP2PWorker? __state)
         {
-            if (__state)
-            {
-                SteamP2PWorker.EndDirectCalls();
-            }
+            __state?.ExitSession(direct: true);
+        }
+    }
+
+    [HarmonyPatch(typeof(Networking), nameof(Networking.GetP2PSessionState))]
+    public static class GuardSteamP2PSessionStatePatch
+    {
+        private static void Prefix(Networking __instance, out SteamP2PWorker? __state)
+        {
+            __state = SteamP2PWorker.EnterSession(__instance, direct: false);
+        }
+
+        private static void Finalizer(SteamP2PWorker? __state)
+        {
+            __state?.ExitSession(direct: false);
         }
     }
 

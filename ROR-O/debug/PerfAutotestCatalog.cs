@@ -153,7 +153,7 @@ namespace ROR_O
             Row(
                 "asset-load-ahead",
                 "Asset load ahead",
-                "Starts addressable reads during the fade and does not wait on the main thread.",
+                "Shares typed Addressables reads across queued masters during the fade and stage start.",
                 "ROR-O/AssetLoadAhead.cs",
                 "golemplains",
                 "Titanic Plains (golemplains)",
@@ -477,7 +477,7 @@ namespace ROR_O
                 "ROR-O/patches/OptimizeSteamP2PPolling_Patch.cs",
                 "",
                 "",
-                "Host or join a Steam session. There is no scene change for this. Single player leaves the thread idle.",
+                "Use a remote Steam peer for traffic and reconnect checks. Solo measures idle polling only.",
                 PerfSampleKind.Live,
                 () => OnOff(SteamP2PSettings.Threaded))
         };
