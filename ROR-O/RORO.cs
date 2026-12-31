@@ -396,6 +396,7 @@ namespace ROR_O
             HitchWatchStartup.Register(this);
             patches.DynamicBoneJobs.Install();
             patches.RegisterSteamP2PPatch.Register(this);
+            patches.HostExperiments.Register(Config);
             patches.ParallelSnapshotGather.Register(this);
             patches.ReuseSmoothTrailMeshPatch.Register(this);
             patches.SkipCleanUNetUpdatePatch.Register(this);

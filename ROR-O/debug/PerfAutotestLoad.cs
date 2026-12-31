@@ -211,6 +211,7 @@ namespace ROR_O
         {
             EnsureHooks();
             current = system;
+            PerfHostChecks.Begin(system.Id);
             requestedScene = system.Scene ?? "";
             sceneDef = requestedScene.Length == 0 ? null : SceneCatalog.FindSceneDef(requestedScene);
             rig = RigFor(system);
@@ -359,7 +360,7 @@ namespace ROR_O
                         break;
                     }
 
-                    if (rig == Rig.None)
+                    if (rig == Rig.None && current.Id != "host-before" && current.Id != "host-after" && current.Id != "host-items")
                     {
                         settleLeft = 45;
                         step = Step.Settle;
@@ -395,7 +396,7 @@ namespace ROR_O
                 case Step.Settle:
                     if (--settleLeft <= 0)
                     {
-                        Finish("menu");
+                        Finish(current.Id == "host-before" || current.Id == "host-after" || current.Id == "host-items" ? "settled" : "menu");
                     }
 
                     break;
@@ -410,6 +411,7 @@ namespace ROR_O
 
         internal static void Pump(bool recording)
         {
+            PerfHostChecks.Pump();
             PerfExperimentChecks.PumpTrail();
             if (player != null)
             {
@@ -620,6 +622,16 @@ namespace ROR_O
             if (spawnedCount > 0 && (builtRig != rig || builtScene != requestedScene))
             {
                 KillSpawned();
+            }
+
+            if (current.Id == "host-before" || current.Id == "host-after" || current.Id == "host-items")
+            {
+                // Let the initial effect pin queue finish before comparing idle costs.
+                settleLeft = current.Id == "host-before" && EffectRuntime.WarmEffects?.Value == true
+                    ? EffectCatalog.effectCount + 120 : 120;
+                step = Step.Settle;
+                status = "Waiting for the empty stage.";
+                return;
             }
 
             if (spawnedCount > 0 && builtRig == rig && builtScene == requestedScene)
@@ -1699,6 +1711,8 @@ namespace ROR_O
         {
             switch (system.Id)
             {
+                case "host-snapshots":
+                case "path-goal":
                 case "parallel-snapshots":
                 case "snapshot-overlap":
                 case "trail-mesh":
@@ -1707,6 +1721,9 @@ namespace ROR_O
                     // Use the same mixed near/far crowd as IK. Packed stationary beetles
                     // can spend most of the sample resolving character collisions.
                     return Rig.Ik;
+                case "host-before":
+                case "host-after":
+                case "host-items":
                 case "effect-checks":
                 case "settings-profiles":
                     return Rig.None;

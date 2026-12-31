@@ -35,7 +35,16 @@ namespace ROR_O
             WarCry,
             SpawnEffect,
             AiTick,
-            PathAgent,
+            PathBatch,
+            AiPath,
+            ComputePath,
+            Nearest,
+            NetworkLoop,
+            ServerObjects,
+            LocalMessages,
+            SnapshotsOut,
+            SnapshotsIn,
+            SteamSend,
             Prewarm,
             DynBone,
             EffectPin,
@@ -76,7 +85,16 @@ namespace ROR_O
             "EquipmentSlot.FireTeamWarCry",
             "EffectManager.SpawnEffect",
             "BaseAI.ManagedFixedUpdate",
-            "NodeGraphNavigation.UpdateAgent",
+            "exp.NodeGraphNavigation.UpdateAgents",
+            "exp.AI.PathRequest",
+            "exp.NodeGraph.ComputePath",
+            "exp.NodeGraph.FindClosestNodeWithRaycast",
+            "exp.NetworkCallbacks.LateUpdate",
+            "exp.NetworkServer.UpdateServerObjects",
+            "exp.LocalClient.ProcessInternalMessages",
+            "exp.CharacterNetworkTransformManager.ProcessQueue",
+            "exp.CharacterNetworkTransformManager.HandleTransformUpdatesInternal",
+            "exp.SteamNetworkConnection.TransportSend",
             "SpawnPrewarm.PreloadAssets",
             "DynamicBone.LateUpdate",
             "EffectRuntime.Pin",
@@ -142,7 +160,6 @@ namespace ROR_O
             for (int i = 0; i < PhaseLive.Length; i++)
             {
                 PhaseFrame[i] = PhaseLive[i];
-                PhaseWindow[i] += PhaseLive[i];
                 PhaseLive[i] = 0;
             }
 
@@ -150,8 +167,6 @@ namespace ROR_O
             {
                 MethodFrame[i] = MethodLive[i];
                 CallsFrame[i] = CallsLive[i];
-                MethodWindow[i] += MethodLive[i];
-                CallsWindow[i] += CallsLive[i];
                 MethodLive[i] = 0;
                 CallsLive[i] = 0;
             }
@@ -214,6 +229,22 @@ namespace ROR_O
             AppendMethods(line, MethodHeld, CallsHeld, 1);
         }
 
+        // HitchWatch omits paused and first/resume frames. Its denominator counts
+        // accepted frames only, while the stand still needs every published sample.
+        internal static void IncludeInWindow()
+        {
+            for (int i = 0; i < PhaseFrame.Length; i++)
+            {
+                PhaseWindow[i] += PhaseFrame[i];
+            }
+
+            for (int i = 0; i < MethodFrame.Length; i++)
+            {
+                MethodWindow[i] += MethodFrame[i];
+                CallsWindow[i] += CallsFrame[i];
+            }
+        }
+
         internal static void AppendWindow(StringBuilder line, int frames)
         {
             if (frames <= 0)
@@ -227,7 +258,7 @@ namespace ROR_O
             ClearWindow();
         }
 
-        private static void ClearWindow()
+        internal static void ClearWindow()
         {
             Array.Clear(PhaseWindow, 0, PhaseWindow.Length);
             Array.Clear(MethodWindow, 0, MethodWindow.Length);

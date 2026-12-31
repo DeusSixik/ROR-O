@@ -191,7 +191,8 @@ namespace ROR_O
                 {
                     try
                     {
-                        PerfExperimentChecks.Run(active!.Id, writer!);
+                        PerfHostChecks.Prepare(active!.Id, writer!);
+                        PerfExperimentChecks.Run(active.Id, writer!);
                     }
                     catch (Exception exception)
                     {
@@ -592,6 +593,7 @@ namespace ROR_O
             PerfRegression.Cleanup();
             try
             {
+                PerfHostChecks.Reset(true);
                 PerfAutotestLoad.Stop(leaveHost);
             }
             catch (Exception error)
@@ -808,6 +810,11 @@ namespace ROR_O
                 return;
             }
 
+            if (automatic)
+            {
+                note += PerfHostChecks.Finish(active.Id, comparePass == 1);
+            }
+
             if (comparing && active.Id == "effect-cull")
             {
                 int playing = PerfExperimentChecks.PlayingParticles();
@@ -843,6 +850,7 @@ namespace ROR_O
             }
 
             PerfOverrides.Reset();
+            PerfHostChecks.Reset(active.Id == "host-after" || active.Id == "host-items");
             // Only consecutive rows for the same load can share the current frame and probe data.
             if (automatic && captureLoad)
             {

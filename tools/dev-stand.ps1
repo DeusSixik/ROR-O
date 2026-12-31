@@ -44,14 +44,14 @@ function Test-StandReport([string]$Path) {
                 if ($lines -cnotcontains "check profile $group passed") { throw "Missing profile check for $group" }
             }
         }
-        if ($id -in 'trail-mesh','skip-clean-unet','effect-checks','parallel-snapshots') {
+        if ($id -in 'host-items','host-snapshots','path-goal','trail-mesh','skip-clean-unet','effect-checks','parallel-snapshots') {
             if (!($lines -clike "check $id* passed,*")) { throw "Missing functional check for $id" }
         }
         if ($id -eq 'parallel-snapshots' -and !($lines -clike 'check snapshot-overlap passed,*')) {
             throw 'Missing snapshot join check'
         }
         $samples = @($lines | Where-Object { $_.StartsWith($id + ': ') })
-        $paired = $id -in 'dynamic-bone-throttle','dynamic-bone-jobs','generic-ik','network-animator','effect-cull','trail-mesh','skip-clean-unet'
+        $paired = $id -in 'host-items','host-snapshots','path-goal','dynamic-bone-throttle','dynamic-bone-jobs','generic-ik','network-animator','effect-cull','trail-mesh','skip-clean-unet'
         if ($samples.Count -ne (1 + [int]$paired)) { throw "Wrong sample count for $id" }
         foreach ($sample in $samples) {
             if ($sample -notmatch '\((\d+) frames\).* scene=(\S+) requested=(\S+) gate=(.+?) mode=automatic') {
@@ -61,9 +61,25 @@ function Test-StandReport([string]$Path) {
             if ($id -notin 'spawn-prewarm','asset-load-ahead','effect-warmup','warmup-pace' -and [int]$Matches[1] -lt 300) {
                 throw "Short sample: $sample"
             }
-            if ($paired -and ($sample -notmatch 'live=(\d+)' -or [int]$Matches[1] -lt 80)) {
+            if ($paired -and $id -ne 'host-items' -and ($sample -notmatch 'live=(\d+)' -or [int]$Matches[1] -lt 80)) {
                 throw "Insufficient crowd: $sample"
             }
+        }
+        if ($id -in 'host-before','host-after' -and (!($lines -clike "check $id renderers=*") -or
+            $samples[0] -notmatch 'monsters=0, bosses=0, net=\d+, transforms=\d+, masters=\d+, projectiles=0, vfx=\d+, slots=-?\d+')) {
+            throw "Missing stage census or unexpected combat for $id"
+        }
+        if ($id -eq 'host-items' -and ($samples[0] -notmatch 'extra displays=0, monsters=0,' -or
+                                       $samples[1] -notmatch 'extra displays=([2-9]\d|\d{3,}), monsters=0,')) {
+            throw 'Missing item display comparison'
+        }
+        if ($id -eq 'host-snapshots' -and ($samples[0] -notmatch 'local=[1-9]\d*, skipped=0,' -or
+                                           $samples[1] -notmatch 'local=0, skipped=[1-9]\d*,')) {
+            throw 'Missing local packet comparison'
+        }
+        if ($id -eq 'path-goal' -and ($samples[0] -notmatch 'goal lookups=0\b' -or
+                                      $samples[1] -notmatch 'goal lookups=[1-9]\d*, shared goals=[1-9]\d*')) {
+            throw 'Missing distant path comparison'
         }
         if ($id -eq 'effect-cull' -and ($samples[0] -notmatch 'distant particles playing=96/96\b' -or
                                        $samples[1] -notmatch 'distant particles playing=0/96\b')) {

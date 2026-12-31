@@ -295,7 +295,7 @@ namespace ROR_O
             "If the worker fails, sends and reads fall back to the main thread.",
             "The packet format does not change. Takes effect immediately.");
 
-        internal static string HitchWatch => OptionText.Build(OptionText.Badge("Readout", OptionText.Readout), OptionText.Channels(OptionText.Cost("CPU", "Low", "ms N/D."), OptionText.Save("CPU", "N/A")), "No managed call tree. With the Mono profiler, both overheads are in the times.", "Reads Unity's counters every frame and writes the slow tail. Applies immediately.");
+        internal static string HitchWatch => OptionText.Build(OptionText.Badge("Readout", OptionText.Readout), OptionText.Channels(OptionText.Cost("CPU", "Low", "ms N/D."), OptionText.Save("CPU", "N/A")), "No managed call tree. With the Mono profiler, both overheads are in the times.", "Reads Unity's counters and writes the slow tail. Experimental host diagnostics include network, navigation and stage counts. Applies immediately.");
         internal static string HitchFps => OptionText.Build(null, OptionText.Channels(OptionText.Cost("CPU", "N/A"), OptionText.Save("CPU", "N/A")), null, "The frame rate a stretch is marked against. 60 is a frame every 16.7 ms.");
         internal static string MonoProfiler => OptionText.Build(OptionText.Badge("Restart", OptionText.Restart), OptionText.Channels(OptionText.Cost("CPU", "High", "its overhead is inside every time it records. ms N/D. 1% N/D."), OptionText.Save("CPU", "N/A")), "A release build keeps this off. Nothing happens until the next launch.", "ROR-O runs normally when this is off or when the profiler is not installed.");
 

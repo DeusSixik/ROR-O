@@ -45,6 +45,8 @@ namespace ROR_O
         public ConfigEntry<patches.CharacterPoseSource>? CharacterPose { get; set; }
         public ConfigEntry<bool>? ReuseTrailMeshBuffers { get; set; }
         public ConfigEntry<bool>? EnableExperimentalSkipCleanUNetUpdate { get; set; }
+        public ConfigEntry<bool>? SkipLocalCharacterSnapshots { get; set; }
+        public ConfigEntry<bool>? SharedGoalLookup { get; set; }
         public ConfigEntry<bool>? EnableNetworkDebug { get; set; }
         public ConfigEntry<SettingsProfiles.Profile>? SpawnsProfile { get; set; }
         public ConfigEntry<bool>? EnableSpawnPrewarm { get; set; }
@@ -194,6 +196,8 @@ namespace ROR_O
             menu.IntSlider(catalog.GenericIkInvisibleUpdateInterval, 2, 30, genericIkDisabled);
             menu.IntSlider(catalog.GenericIkRecentlyVisibleGraceFrames, 0, 120, genericIkDisabled);
             menu.CheckBox(catalog.EnableThreadedSteamP2P);
+            menu.CheckBox(catalog.SkipLocalCharacterSnapshots, null, "<color=#FFDD44>[Experimental]</color> Skip Local Character Snapshots");
+            menu.CheckBox(catalog.SharedGoalLookup, null, "<color=#FFDD44>[Experimental]</color> Shared AI Goal Lookup");
             menu.Choice(catalog.SnapshotReads);
             menu.Choice(catalog.CharacterPose);
             menu.CheckBox(catalog.EnableExperimentalSkipCleanUNetUpdate, null, "<color=#FFDD44>[Experimental]</color> Skip Clean UNet Update");

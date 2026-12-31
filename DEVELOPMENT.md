@@ -121,6 +121,32 @@ For a multiplayer control run, copy [net.sixik.plugin.roro.cfg](tools/multiplaye
 
 Start with Immediate, Transform and Skip Clean UNet Update off. Change one setting at a time on the authority. Compare the host and a remote client's view of dashes, jumps, teleports, projectile hits and idle-to-moving transitions. Use Transform with Parallel and Overlap so character reads actually enter the batch. Use Immediate to compare Motor and Simulated separately. Repeat after a stage transition and a reconnect. Save the logs from both machines.
 
+### Experimental host cost checks
+
+Build Debug with deployment disabled, then run the complete sequence on the offline stand.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems host-before,host-snapshots,path-goal,host-after,host-items -TimeoutSec 900
+```
+
+- `host-before` pauses combat director spawns until `host-after` or cleanup. Both rows wait for the same empty scene and count active renderers, lights and animators outside the timed sample. Compare the same camera, stage and player. The harness removes its crowd without simulating an entire campaign.
+- `host-snapshots` feeds 32 extra host-owned snapshots per frame through the game's queue. It checks the local copy count in both modes and uses test connections to check ready recipients, bytes and channel. Remote transport and movement still need a live test.
+- `path-goal` verifies boss and champion exclusions and invalidates four test paths to one common point per frame, alternating heights of 135 m and 360 m. The test amplifies a rare situation. Lookup and reuse counts include warmup. Compare the full `exp.AI.PathRequest` and `exp.NodeGraphNavigation.UpdateAgents` timings. Moving destination lookup outside `ComputePath` lowers its reported cost even if the request takes just as long.
+- `host-items` measures the same survivor before and after attaching up to 50 common and uncommon item visuals through CharacterModel. It requires at least 20 added displays and zero enemies. It changes no inventory or gameplay effects and restores the displays from inventory. This isolated cost check is exclusive to the Debug stand.
+
+For live play, leave both new options off for the control. Change one option at a time on the host. Test a remote vanilla client with a moving host and a moving remote owner. Repeat with a second remote observer when possible. Check stage changes and reconnects. For navigation, compare airborne and grounded targets, blocked routes, gates and bosses. The host keeps the original network packet format. Mods that listen for the host's local copy can behave differently.
+
+With Hitch Watch enabled, save the CSV on both machines. Hold a fixed view for at least 40 seconds after charging and clearing enemies. Repeat on a later visit to the same stage. Record the player count, survivor, equipment, active items, mods and settings. Read the logs locally with Node.js.
+
+```powershell
+node tools/test-host-cost.mjs
+node tools/host-cost.mjs "G:\program\steam\steamapps\common\Risk of Rain 2" "<profile>\BepInEx\HitchWatch"
+```
+
+The tool reads matching CSVs directly inside each directory or accepts individual files. It weights main-thread Mono totals by rendered frames. A server sample requires at least 300 frames and more than 0.9 server updates per frame. Steam sends indicate traffic. Body activity is a proxy for scene load. Method costs include callees and overlap. Raw frame percentiles cannot be recovered from Mono totals or by averaging rolling Hitch Watch percentiles.
+
+Hitch Watch summary `detail` records microseconds and calls per accepted frame. The experimental navigation timer covers one complete batch including unused slots. Older per-agent counts include inactive handles. The `exp_*` columns count objects at the end of a window. Stage clears and charge state use -1 when unavailable. Navigation slots include inactive capacity. Player displays count attached prefabs on living player models, including equipment. A missing model or display list gives -1. Remote peers count ready nonlocal connections. Compare charged samples with zero monsters, bosses and projectiles separately from legacy Bazaar visits. Endpoint counts cannot certify an entire interval as idle. Camera timings include waits and post-processing.
+
 ### Reading results
 
 The launcher prints the exact path under `BepInEx/PerfAutotest/PerfAutotest_<run-id>.txt`. Keep a copy of `BepInEx/LogOutput.log` before launching the next run. A failed or incomplete run exits nonzero. Recheck a saved report without starting the game using the original system list and `-Report "path\to\PerfAutotest_<run-id>.txt"`. Add `-LogPath "path\to\LogOutput.log"` to verify the matching completion marker and check for rejected commands during measurement.

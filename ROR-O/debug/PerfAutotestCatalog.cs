@@ -10,6 +10,8 @@ namespace ROR_O
     // Only one row runs at a time. Reset returns all gates to their live config values.
     internal static class PerfOverrides
     {
+        internal static bool? SkipLocal;
+        internal static bool? SharedGoals;
         internal static bool? Bones;
         internal static bool? Jobs;
         internal static bool? Ik;
@@ -21,6 +23,7 @@ namespace ROR_O
         internal static void Reset()
         {
             PerfExperimentChecks.ReleaseSamples();
+            SkipLocal = SharedGoals = null;
             Bones = Jobs = Ik = Cull = Trail = Unet = null;
             VanillaAnimator = false;
         }
@@ -205,6 +208,39 @@ namespace ROR_O
                 () => OnOff(ROROConfig.EnableGenericIkInvisibleThrottling),
                 () => ROROConfig.EnableGenericIkInvisibleThrottling,
                 on => PerfOverrides.Ik = on),
+            Row(
+                "host-before", "Experimental host baseline",
+                "Records stage counters before the stand creates its crowd.", "ROR-O/HostSample.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic only. Run through host-after to compare the same stage without combat director spawns.",
+                PerfSampleKind.Live, NotToggleable),
+            Row(
+                "host-snapshots", "Experimental local character snapshots",
+                "Skips local character updates on the listen server.", "ROR-O/patches/HostExperiments.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic runs add 32 owner snapshots per frame. For multiplayer use a moving remote player.",
+                PerfSampleKind.Live, () => OnOff(HostExperiments.SkipLocal),
+                () => HostExperiments.SkipLocal, on => PerfOverrides.SkipLocal = on),
+            Row(
+                "path-goal", "Experimental shared AI goal",
+                "Shares the last matching destination node between ordinary monsters in one navigation step.", "ROR-O/patches/HostExperiments.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic runs give four agents the same distant goal. Compare grounded monsters chasing an airborne player.",
+                PerfSampleKind.Live, () => OnOff(HostExperiments.SharedGoals),
+                () => HostExperiments.SharedGoals, on => PerfOverrides.SharedGoals = on),
+            Row(
+                "host-after", "Experimental host recovery",
+                "Removes the test crowd and records the same stage again.", "ROR-O/HostSample.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic only. Pair with host-before and host-snapshots.",
+                PerfSampleKind.Live, NotToggleable),
+            Row(
+                "host-items", "Experimental player item display cost",
+                "Measures the cost of item models without changing inventory.", "ROR-O/debug/PerfHostChecks.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic only. Adds cosmetic displays to the local survivor for the second pass.",
+                PerfSampleKind.Live, () => OnOff(PerfHostChecks.DisplaysOn),
+                () => PerfHostChecks.DisplaysOn, PerfHostChecks.ApplyDisplays),
             Row(
                 "network-snapshots",
                 "Network snapshots",

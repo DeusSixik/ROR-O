@@ -181,6 +181,7 @@ namespace ROR_O
             }
 
             FrameSnapshot frame = ReadFrame(frameMs);
+            HitchProbes.IncludeInWindow();
             if (frame.FrameMs >= StallMs)
             {
                 Add(ref summary, frame);
@@ -238,6 +239,7 @@ namespace ROR_O
             HitchProbes.Armed = true;
             ResetPhases();
             writeFailed = false;
+            HitchProbes.ClearWindow();
             filePath = CreateFile();
             running = true;
             skipSample = true;
@@ -741,6 +743,16 @@ namespace ROR_O
                 HitchProbes.AppendWindow(line, frames);
             }
 
+            // Experimental counters describe the window boundary, not a held hitch.
+            if (kind == "summary")
+            {
+                HostSample.Capture().Append(line);
+            }
+            else
+            {
+                line.Append(HostSample.Empty);
+            }
+
             try
             {
                 writer.WriteLine(line.ToString());
@@ -799,7 +811,7 @@ namespace ROR_O
                 string name = "HitchWatch_" + DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss", CultureInfo.InvariantCulture) + ".csv";
                 string path = System.IO.Path.Combine(directory, name);
                 writer = new StreamWriter(path, false, new UTF8Encoding(false));
-                writer.WriteLine("kind,t_s,players,bodies,host,stage,run_s,frames,frame_ms,max_ms,cpu_ms,render_ms,scripts_ms,late_ms,fixed_ms,physics_ms,canvas_ms,anim_ms,particles_ms,gc_ms,wait_ms,gc_bytes,median_ms,p95_ms,p99_ms,p999_ms,render_p95_ms,render_p99_ms,render_p999_ms,target_ms,hitches,reason,top,detail");
+                writer.WriteLine("kind,t_s,players,bodies,host,stage,run_s,frames,frame_ms,max_ms,cpu_ms,render_ms,scripts_ms,late_ms,fixed_ms,physics_ms,canvas_ms,anim_ms,particles_ms,gc_ms,wait_ms,gc_bytes,median_ms,p95_ms,p99_ms,p999_ms,render_p95_ms,render_p99_ms,render_p999_ms,target_ms,hitches,reason,top,detail" + HostSample.Columns);
                 writer.Flush();
                 return path;
             }

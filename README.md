@@ -79,7 +79,7 @@ Settings are saved in:
 
 `BepInEx/config/net.sixik.plugin.roro.cfg`
 
-Configuration sections include General, Damage Numbers, Dynamic Bones, Generic IK, Spawns, Effects, Network, and Profiler.
+Configuration sections include General, Damage Numbers, Dynamic Bones, Generic IK, Spawns, Effects, Network, Navigation, and Profiler.
 
 Several optimization categories provide presets:
 
@@ -111,6 +111,10 @@ For a first run use **Immediate** snapshot reads and **Transform** character pos
 - **Experimental Snapshot Reads** combines the parallel and overlap switches. Parallel batches transform reads at the end of fixed scripts. Overlap postpones the wait until just before physics. Scheduling jobs can cost more than reading the transforms directly.
 - **Experimental Character Pose** selects one position source. Motor reads the position stored by the character motor. Simulated can send a position one physics step ahead of the interpolated pose. Both can miss later transform writes.
 - **Experimental Skip Clean UNet Update** skips a network identity when all its sync bits are clear. Leave it off when testing other mods that change network serialization.
+- **Experimental Skip Local Character Snapshots** skips the host's own copy of character position packets. Ready remote clients still receive the same payload and channel. Leave it off if another mod observes local character packets.
+- **Experimental Shared AI Goal Lookup** in Navigation reuses a destination node for ordinary monsters with the exact same target point, graph and hull within one navigation step. The game computes each route individually. Bosses and champions keep the original search.
+
+Both host options default to off and stay independent of presets. Test one at a time on the host.
 
 If Risk of Options is installed, ROR-O settings are available through its configuration menu.
 

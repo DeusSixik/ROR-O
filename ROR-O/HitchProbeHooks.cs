@@ -5,6 +5,7 @@ using HarmonyLib;
 using RoR2;
 using RoR2.CharacterAI;
 using RoR2.Navigation;
+using RoR2.Networking;
 using UnityEngine.Networking;
 
 namespace ROR_O
@@ -32,7 +33,17 @@ namespace ROR_O
             Try(harmony, typeof(EquipmentSlot), "FireTeamWarCry", "WarCry");
             Try(harmony, typeof(EffectManager), nameof(EffectManager.SpawnEffect), "Effect", typeof(EffectIndex), typeof(EffectData), typeof(bool));
             Try(harmony, typeof(BaseAI), nameof(BaseAI.ManagedFixedUpdate), "Ai");
-            Try(harmony, typeof(NodeGraphNavigationSystem), "UpdateAgent", "Path");
+            // Experimental host diagnostics. One timer per batch avoids charging the
+            // probe itself for every unused slot in the navigation array.
+            Try(harmony, typeof(NodeGraphNavigationSystem), "UpdateAgents", "Path");
+            Try(harmony, typeof(NodeGraph), "ComputePath", "ComputePath");
+            Try(harmony, typeof(NodeGraph), "FindClosestNodeWithRaycast", "Nearest");
+            Try(harmony, typeof(NetworkCallbacks), "LateUpdate", "NetworkLoop");
+            Try(harmony, typeof(NetworkServer), "UpdateServerObjects", "ServerObjects");
+            Try(harmony, typeof(NetworkClient).Assembly.GetType("UnityEngine.Networking.LocalClient")!, "ProcessInternalMessages", "LocalMessages");
+            Try(harmony, typeof(CharacterNetworkTransformManager), "ProcessQueue", "SnapshotsOut");
+            Try(harmony, typeof(CharacterNetworkTransformManager), "HandleTransformUpdatesInternal", "SnapshotsIn");
+            Try(harmony, typeof(SteamNetworkConnection), "TransportSend", "SteamSend");
             Try(harmony, typeof(SmoothTrailMesh), "LateUpdate", "Trail");
             Try(harmony, typeof(NetworkIdentity), nameof(NetworkIdentity.UNetUpdate), "UNet");
             Try(harmony, typeof(OrbEffectSingleton), nameof(OrbEffectSingleton.Update), "Orb");
@@ -51,6 +62,12 @@ namespace ROR_O
 
         private static void Try(Harmony harmony, Type type, string method, string probe, params Type[] args)
         {
+            if (type == null)
+            {
+                RORO.GlobalLogger?.LogWarning($"Hitch probe skipped {method}: type was not found.");
+                return;
+            }
+
             MethodInfo target = args.Length == 0
                 ? AccessTools.Method(type, method)
                 : AccessTools.Method(type, method, args);
@@ -105,7 +122,39 @@ namespace ROR_O
 
             internal static void PathPrefix(out long __state) => Begin(out __state);
 
-            internal static Exception PathFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.PathAgent, __state, __exception);
+            internal static Exception PathFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.PathBatch, __state, __exception);
+
+            internal static void ComputePathPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception ComputePathFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.ComputePath, __state, __exception);
+
+            internal static void NearestPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception NearestFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.Nearest, __state, __exception);
+
+            internal static void NetworkLoopPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception NetworkLoopFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.NetworkLoop, __state, __exception);
+
+            internal static void ServerObjectsPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception ServerObjectsFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.ServerObjects, __state, __exception);
+
+            internal static void LocalMessagesPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception LocalMessagesFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.LocalMessages, __state, __exception);
+
+            internal static void SnapshotsOutPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception SnapshotsOutFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.SnapshotsOut, __state, __exception);
+
+            internal static void SnapshotsInPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception SnapshotsInFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.SnapshotsIn, __state, __exception);
+
+            internal static void SteamSendPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception SteamSendFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.SteamSend, __state, __exception);
 
             internal static void TrailPrefix(out long __state) => Begin(out __state);
 
