@@ -79,7 +79,7 @@ Settings are saved in:
 
 `BepInEx/config/net.sixik.plugin.roro.cfg`
 
-Configuration sections include General, Damage Numbers, Dynamic Bones, Generic IK, Spawns, Effects, Network, Navigation, and Profiler.
+Configuration sections include General, Damage Numbers, Dynamic Bones, Generic IK, Spawns, Effects, Network, Navigation, Inventory, and Profiler.
 
 Several optimization categories provide presets:
 
@@ -113,8 +113,10 @@ For a first run use **Immediate** snapshot reads and **Transform** character pos
 - **Experimental Skip Clean UNet Update** skips a network identity when all its sync bits are clear. Leave it off when testing other mods that change network serialization.
 - **Experimental Skip Local Character Snapshots** skips the host's own copy of character position packets. Ready remote clients still receive the same payload and channel. Leave it off if another mod observes local character packets.
 - **Experimental Shared AI Goal Lookup** in Navigation reuses a destination node for ordinary monsters with the exact same target point, graph and hull within one navigation step. The game computes each route individually. Bosses and champions keep the original search.
+- **Experimental Navigation Budget** in Navigation starts at most one new ordinary monster route per navigation step. The oldest waiting request gets priority. Monsters can take longer to react in a crowd. Bosses and champions are exempt.
+- **Experimental Skip Empty Equipment** in Inventory avoids cooldown and charge calculations for a single empty equipment slot. Occupied slots and inventories with extra slots or sets keep the original update. Disable this if another mod needs cooldown callbacks on empty inventories.
 
-Both host options default to off and stay independent of presets. Test one at a time on the host.
+All four host options default to off and stay independent of presets. Test one at a time on the host. The budget reduces opportunities for Shared AI Goal Lookup to reuse a destination.
 
 If Risk of Options is installed, ROR-O settings are available through its configuration menu.
 

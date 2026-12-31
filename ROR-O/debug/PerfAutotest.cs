@@ -850,6 +850,7 @@ namespace ROR_O
             }
 
             PerfOverrides.Reset();
+            PerfLateStage.ToggleHud(false);
             PerfHostChecks.Reset(active.Id == "host-after" || active.Id == "host-items");
             // Only consecutive rows for the same load can share the current frame and probe data.
             if (automatic && captureLoad)

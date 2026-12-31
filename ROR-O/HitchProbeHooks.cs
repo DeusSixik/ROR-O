@@ -43,6 +43,7 @@ namespace ROR_O
             Try(harmony, typeof(NetworkClient).Assembly.GetType("UnityEngine.Networking.LocalClient")!, "ProcessInternalMessages", "LocalMessages");
             Try(harmony, typeof(CharacterNetworkTransformManager), "ProcessQueue", "SnapshotsOut");
             Try(harmony, typeof(CharacterNetworkTransformManager), "HandleTransformUpdatesInternal", "SnapshotsIn");
+            Try(harmony, typeof(Inventory), nameof(Inventory.RefreshInventoryStateServer), "InventoryServer");
             Try(harmony, typeof(SteamNetworkConnection), "TransportSend", "SteamSend");
             Try(harmony, typeof(SmoothTrailMesh), "LateUpdate", "Trail");
             Try(harmony, typeof(NetworkIdentity), nameof(NetworkIdentity.UNetUpdate), "UNet");
@@ -151,6 +152,10 @@ namespace ROR_O
             internal static void SnapshotsInPrefix(out long __state) => Begin(out __state);
 
             internal static Exception SnapshotsInFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.SnapshotsIn, __state, __exception);
+
+            internal static void InventoryServerPrefix(out long __state) => Begin(out __state);
+
+            internal static Exception InventoryServerFinalizer(long __state, Exception __exception) => End(HitchProbes.Id.InventoryServer, __state, __exception);
 
             internal static void SteamSendPrefix(out long __state) => Begin(out __state);
 

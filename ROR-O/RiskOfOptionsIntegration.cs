@@ -46,6 +46,8 @@ namespace ROR_O
         public ConfigEntry<bool>? ReuseTrailMeshBuffers { get; set; }
         public ConfigEntry<bool>? EnableExperimentalSkipCleanUNetUpdate { get; set; }
         public ConfigEntry<bool>? SkipLocalCharacterSnapshots { get; set; }
+        public ConfigEntry<bool>? SkipEmptyEquipment { get; set; }
+        public ConfigEntry<bool>? NavigationBudget { get; set; }
         public ConfigEntry<bool>? SharedGoalLookup { get; set; }
         public ConfigEntry<bool>? EnableNetworkDebug { get; set; }
         public ConfigEntry<SettingsProfiles.Profile>? SpawnsProfile { get; set; }
@@ -197,6 +199,8 @@ namespace ROR_O
             menu.IntSlider(catalog.GenericIkRecentlyVisibleGraceFrames, 0, 120, genericIkDisabled);
             menu.CheckBox(catalog.EnableThreadedSteamP2P);
             menu.CheckBox(catalog.SkipLocalCharacterSnapshots, null, "<color=#FFDD44>[Experimental]</color> Skip Local Character Snapshots");
+            menu.CheckBox(catalog.SkipEmptyEquipment, null, "<color=#FFDD44>[Experimental]</color> Skip Empty Equipment");
+            menu.CheckBox(catalog.NavigationBudget, null, "<color=#FFDD44>[Experimental]</color> Navigation Budget");
             menu.CheckBox(catalog.SharedGoalLookup, null, "<color=#FFDD44>[Experimental]</color> Shared AI Goal Lookup");
             menu.Choice(catalog.SnapshotReads);
             menu.Choice(catalog.CharacterPose);

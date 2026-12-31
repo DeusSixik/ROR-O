@@ -44,14 +44,14 @@ function Test-StandReport([string]$Path) {
                 if ($lines -cnotcontains "check profile $group passed") { throw "Missing profile check for $group" }
             }
         }
-        if ($id -in 'host-items','host-snapshots','path-goal','trail-mesh','skip-clean-unet','effect-checks','parallel-snapshots') {
+        if ($id -like 'late-*' -or $id -in 'host-items','host-snapshots','path-goal','path-budget','inventory-empty','late-hud','trail-mesh','skip-clean-unet','effect-checks','parallel-snapshots') {
             if (!($lines -clike "check $id* passed,*")) { throw "Missing functional check for $id" }
         }
         if ($id -eq 'parallel-snapshots' -and !($lines -clike 'check snapshot-overlap passed,*')) {
             throw 'Missing snapshot join check'
         }
         $samples = @($lines | Where-Object { $_.StartsWith($id + ': ') })
-        $paired = $id -in 'host-items','host-snapshots','path-goal','dynamic-bone-throttle','dynamic-bone-jobs','generic-ik','network-animator','effect-cull','trail-mesh','skip-clean-unet'
+        $paired = $id -in 'host-items','host-snapshots','path-goal','path-budget','inventory-empty','late-hud','dynamic-bone-throttle','dynamic-bone-jobs','generic-ik','network-animator','effect-cull','trail-mesh','skip-clean-unet'
         if ($samples.Count -ne (1 + [int]$paired)) { throw "Wrong sample count for $id" }
         foreach ($sample in $samples) {
             if ($sample -notmatch '\((\d+) frames\).* scene=(\S+) requested=(\S+) gate=(.+?) mode=automatic') {
@@ -61,9 +61,36 @@ function Test-StandReport([string]$Path) {
             if ($id -notin 'spawn-prewarm','asset-load-ahead','effect-warmup','warmup-pace' -and [int]$Matches[1] -lt 300) {
                 throw "Short sample: $sample"
             }
-            if ($paired -and $id -ne 'host-items' -and ($sample -notmatch 'live=(\d+)' -or [int]$Matches[1] -lt 80)) {
+            if ($paired -and $id -notin 'host-items','late-hud' -and ($sample -notmatch 'live=(\d+)' -or [int]$Matches[1] -lt 80)) {
                 throw "Insufficient crowd: $sample"
             }
+        }
+        if ($id -eq 'inventory-empty' -and ($samples[0] -notmatch 'empty skips=0\b' -or
+                                            $samples[1] -notmatch 'empty skips=[1-9]\d{3,}')) {
+            throw 'Missing empty equipment comparison'
+        }
+        if ($id -eq 'path-budget' -and ($samples[0] -notmatch 'max routes/step=([4-9]|\d{2,}), served=4/4' -or
+                                        $samples[1] -notmatch 'max routes/step=1, served=4/4')) {
+            throw 'Missing navigation budget comparison'
+        }
+        if ($id -like 'late-*') {
+            foreach ($sample in $samples) {
+                $clears = if ($id -eq 'late-early') { 0 } else { 10 }
+                if ($sample -notmatch "clears=$clears, charged=1, monsters=0, bosses=0, items=(\d+), types=(\d+)") {
+                    throw "Missing cleared stage for $id"
+                }
+                if ($id -in 'late-early','late-empty') {
+                    if ([int]$Matches[2] -gt 2) { throw 'Unexpected inventory in control' }
+                } elseif ([int]$Matches[1] -lt 130 -or [int]$Matches[2] -lt 40) {
+                    throw "Insufficient inventory for $id"
+                }
+            }
+            if ($id -eq 'late-hud' -and ($samples[0] -notmatch 'hud=True' -or $samples[1] -notmatch 'hud=False')) {
+                throw 'Missing HUD comparison'
+            }
+            if ($id -in 'late-drones','late-loot' -and $samples[0] -notmatch 'drones=12,') { throw 'Missing allied drones' }
+            if ($id -eq 'late-loot' -and $samples[0] -notmatch 'drops=24,') { throw 'Missing pickups' }
+            if ($id -eq 'late-scrap' -and $samples[0] -notmatch 'scrapped=[1-9]') { throw 'No items recycled' }
         }
         if ($id -in 'host-before','host-after' -and (!($lines -clike "check $id renderers=*") -or
             $samples[0] -notmatch 'monsters=0, bosses=0, net=\d+, transforms=\d+, masters=\d+, projectiles=0, vfx=\d+, slots=-?\d+')) {

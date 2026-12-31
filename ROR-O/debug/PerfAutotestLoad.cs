@@ -211,6 +211,7 @@ namespace ROR_O
         {
             EnsureHooks();
             current = system;
+            PerfLateStage.Begin(system.Id);
             PerfHostChecks.Begin(system.Id);
             requestedScene = system.Scene ?? "";
             sceneDef = requestedScene.Length == 0 ? null : SceneCatalog.FindSceneDef(requestedScene);
@@ -234,6 +235,7 @@ namespace ROR_O
 
         internal static void Stop(bool leaveHost)
         {
+            PerfLateStage.Stop();
             if (hooked)
             {
                 SceneManager.sceneLoaded -= OnSceneLoaded;
@@ -360,7 +362,7 @@ namespace ROR_O
                         break;
                     }
 
-                    if (rig == Rig.None && current.Id != "host-before" && current.Id != "host-after" && current.Id != "host-items")
+                    if (rig == Rig.None && !PerfLateStage.IsRow(current.Id) && current.Id != "host-before" && current.Id != "host-after" && current.Id != "host-items")
                     {
                         settleLeft = 45;
                         step = Step.Settle;
@@ -376,6 +378,15 @@ namespace ROR_O
                     if (TryAnchor(out anchor, out player))
                     {
                         ProtectRun();
+                        if (PerfLateStage.Advance(Run.instance))
+                        {
+                            waitingForLoad = true;
+                            arrived = false;
+                            step = Step.WaitScene;
+                            deadline = Time.unscaledTime + 75f;
+                            Run.instance.AdvanceStage(sceneDef!);
+                            return;
+                        }
                         GodMode(player);
                         MovePlayer(player);
                         if (player != null)
@@ -396,7 +407,7 @@ namespace ROR_O
                 case Step.Settle:
                     if (--settleLeft <= 0)
                     {
-                        Finish(current.Id == "host-before" || current.Id == "host-after" || current.Id == "host-items" ? "settled" : "menu");
+                        Finish(PerfLateStage.IsRow(current.Id) || current.Id == "host-before" || current.Id == "host-after" || current.Id == "host-items" ? "settled" : "menu");
                     }
 
                     break;
@@ -411,6 +422,7 @@ namespace ROR_O
 
         internal static void Pump(bool recording)
         {
+            PerfLateStage.Pump(recording);
             PerfHostChecks.Pump();
             PerfExperimentChecks.PumpTrail();
             if (player != null)
@@ -622,6 +634,15 @@ namespace ROR_O
             if (spawnedCount > 0 && (builtRig != rig || builtScene != requestedScene))
             {
                 KillSpawned();
+            }
+
+            if (PerfLateStage.IsRow(current.Id))
+            {
+                PerfLateStage.SetUp(player!);
+                settleLeft = current.Id == "late-early" || current.Id == "late-empty" ? EffectCatalog.effectCount + 180 : 300;
+                step = Step.Settle;
+                status = "Waiting for the charged teleporter and inventory.";
+                return;
             }
 
             if (current.Id == "host-before" || current.Id == "host-after" || current.Id == "host-items")
@@ -1712,6 +1733,8 @@ namespace ROR_O
             switch (system.Id)
             {
                 case "host-snapshots":
+                case "inventory-empty":
+                case "path-budget":
                 case "path-goal":
                 case "parallel-snapshots":
                 case "snapshot-overlap":
@@ -1721,6 +1744,13 @@ namespace ROR_O
                     // Use the same mixed near/far crowd as IK. Packed stationary beetles
                     // can spend most of the sample resolving character collisions.
                     return Rig.Ik;
+                case "late-drones":
+                case "late-loot":
+                case "late-early":
+                case "late-empty":
+                case "late-inventory":
+                case "late-hud":
+                case "late-scrap":
                 case "host-before":
                 case "host-after":
                 case "host-items":

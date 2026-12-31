@@ -11,6 +11,8 @@ namespace ROR_O
     internal static class PerfOverrides
     {
         internal static bool? SkipLocal;
+        internal static bool? EmptyEquipment;
+        internal static bool? LimitPaths;
         internal static bool? SharedGoals;
         internal static bool? Bones;
         internal static bool? Jobs;
@@ -23,7 +25,7 @@ namespace ROR_O
         internal static void Reset()
         {
             PerfExperimentChecks.ReleaseSamples();
-            SkipLocal = SharedGoals = null;
+            SkipLocal = SharedGoals = LimitPaths = EmptyEquipment = null;
             Bones = Jobs = Ik = Cull = Trail = Unet = null;
             VanillaAnimator = false;
         }
@@ -229,6 +231,20 @@ namespace ROR_O
                 PerfSampleKind.Live, () => OnOff(HostExperiments.SharedGoals),
                 () => HostExperiments.SharedGoals, on => PerfOverrides.SharedGoals = on),
             Row(
+                "path-budget", "Experimental navigation budget",
+                "Spreads ordinary monster route requests across steps.", "ROR-O/patches/NavigationBudget.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic runs force four competing paths and check that all four keep receiving service.",
+                PerfSampleKind.Live, () => OnOff(HostExperiments.LimitPaths),
+                () => HostExperiments.LimitPaths, on => PerfOverrides.LimitPaths = on),
+            Row(
+                "inventory-empty", "Experimental empty equipment",
+                "Skips charge calculations for single empty equipment slots.", "ROR-O/patches/HostExperiments.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic runs check a real recharge and compare the same crowd with and without the shortcut.",
+                PerfSampleKind.Live, () => OnOff(HostExperiments.EmptyEquipment),
+                () => HostExperiments.EmptyEquipment, on => PerfOverrides.EmptyEquipment = on),
+            Row(
                 "host-after", "Experimental host recovery",
                 "Removes the test crowd and records the same stage again.", "ROR-O/HostSample.cs",
                 "golemplains", "Titanic Plains (golemplains)",
@@ -241,6 +257,46 @@ namespace ROR_O
                 "Automatic only. Adds cosmetic displays to the local survivor for the second pass.",
                 PerfSampleKind.Live, () => OnOff(PerfHostChecks.DisplaysOn),
                 () => PerfHostChecks.DisplaysOn, PerfHostChecks.ApplyDisplays),
+            Row(
+                "late-early", "Experimental early clear",
+                "Checks a charged teleporter and an empty inventory on the first stage.", "ROR-O/debug/PerfLateStage.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic offline host only. Use the late-stage suite in a fresh run.",
+                PerfSampleKind.Live, NotToggleable),
+            Row(
+                "late-empty", "Experimental late clear",
+                "Revisits the map at 65 minutes after ten stage clears with an empty inventory.", "ROR-O/debug/PerfLateStage.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic offline host only. Use the late-stage suite in a fresh run.",
+                PerfSampleKind.Live, NotToggleable),
+            Row(
+                "late-inventory", "Experimental late inventory",
+                "Adds real item stacks and passive effects after clearing the teleporter.", "ROR-O/debug/PerfLateStage.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic offline host only. Use the late-stage suite in a fresh run.",
+                PerfSampleKind.Live, NotToggleable),
+            Row(
+                "late-hud", "Experimental late HUD",
+                "Hides the HUD temporarily with the same inventory.", "ROR-O/debug/PerfLateStage.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic offline host only. Use the late-stage suite in a fresh run.",
+                PerfSampleKind.Live, () => OnOff(PerfLateStage.HideHud), () => PerfLateStage.HideHud, PerfLateStage.ToggleHud),
+            Row(
+                "late-scrap", "Experimental late recycling",
+                "Starts a real item conversion at a nearby scrapper.", "ROR-O/debug/PerfLateStage.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic offline host only. Use the late-stage suite in a fresh run.",
+                PerfSampleKind.Live, NotToggleable),
+            Row(
+                "late-drones", "Experimental idle allies",
+                "Measures twelve allied drones with active AI.", "ROR-O/debug/PerfLateStage.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic offline host only. Requires a fresh run.", PerfSampleKind.Live, NotToggleable),
+            Row(
+                "late-loot", "Experimental idle pickups",
+                "Adds twenty-four synchronized pickups near the player.", "ROR-O/debug/PerfLateStage.cs",
+                "golemplains", "Titanic Plains (golemplains)",
+                "Automatic offline host only. Requires a fresh run.", PerfSampleKind.Live, NotToggleable),
             Row(
                 "network-snapshots",
                 "Network snapshots",

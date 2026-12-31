@@ -12,8 +12,8 @@ namespace ROR_O
     // Experimental. An end-of-window census, sampled infrequently without scanning the scene.
     internal struct HostSample
     {
-        internal const string Columns = ",exp_stage_clear,exp_charged,exp_monsters,exp_bosses,exp_masters,exp_network_objects,exp_transforms,exp_projectiles,exp_vfx,exp_nav_slots,exp_peers,exp_player_displays";
-        internal const string Empty = ",,,,,,,,,,,,";
+        internal const string Columns = ",exp_stage_clear,exp_charged,exp_monsters,exp_bosses,exp_masters,exp_network_objects,exp_transforms,exp_projectiles,exp_vfx,exp_nav_slots,exp_peers,exp_player_displays,exp_allies,exp_pickups,exp_item_types";
+        internal const string Empty = ",,,,,,,,,,,,,,,";
         private static readonly System.Reflection.FieldInfo? Agents = AccessTools.DeclaredField(typeof(NodeGraphNavigationSystem), "allAgentData");
 
         private static readonly System.Reflection.FieldInfo? Displays = AccessTools.DeclaredField(typeof(CharacterModel), "parentedPrefabDisplays");
@@ -21,7 +21,7 @@ namespace ROR_O
         internal static int DisplayCount(CharacterModel? model) =>
             model ? (Displays?.GetValue(model) as System.Collections.ICollection)?.Count ?? -1 : -1;
 
-        internal int PlayerDisplays;
+        internal int PlayerDisplays, Allies, Pickups, ItemTypes;
         internal int Stages, Charged, Monsters, Bosses, Masters, Identities, Transforms, Projectiles, Effects, Slots, Peers;
 
         internal static HostSample Capture()
@@ -45,6 +45,13 @@ namespace ROR_O
                     continue;
                 }
 
+                if (body.isPlayerControlled && body.inventory)
+                {
+                    // Acquisition entries count item types per player, including
+                    // hidden inventory entries. Stacks do not multiply this value.
+                    result.ItemTypes += body.inventory.itemAcquisitionOrder.Count;
+                }
+
                 if (body.isPlayerControlled && result.PlayerDisplays >= 0)
                 {
                     var locator = body.modelLocator;
@@ -61,6 +68,10 @@ namespace ROR_O
                 if (body.teamComponent)
                 {
                     TeamIndex team = body.teamComponent.teamIndex;
+                    if (team == TeamIndex.Player && !body.isPlayerControlled)
+                    {
+                        result.Allies++;
+                    }
                     if (team == TeamIndex.Monster || team == TeamIndex.Void || team == TeamIndex.Lunar)
                     {
                         result.Monsters++;
@@ -68,6 +79,7 @@ namespace ROR_O
                 }
             }
 
+            result.Pickups = InstanceTracker.GetInstancesList<GenericPickupController>().Count;
             result.Masters = CharacterMaster.readOnlyInstancesList.Count;
             result.Transforms = CharacterNetworkTransform.readOnlyInstancesList.Count;
             result.Projectiles = InstanceTracker.GetInstancesList<ProjectileController>().Count;
@@ -93,7 +105,8 @@ namespace ROR_O
             line.Append(',').Append(Stages).Append(',').Append(Charged).Append(',').Append(Monsters)
                 .Append(',').Append(Bosses).Append(',').Append(Masters).Append(',').Append(Identities)
                 .Append(',').Append(Transforms).Append(',').Append(Projectiles).Append(',').Append(Effects)
-                .Append(',').Append(Slots).Append(',').Append(Peers).Append(',').Append(PlayerDisplays);
+                .Append(',').Append(Slots).Append(',').Append(Peers).Append(',').Append(PlayerDisplays)
+                .Append(',').Append(Allies).Append(',').Append(Pickups).Append(',').Append(ItemTypes);
         }
     }
 }

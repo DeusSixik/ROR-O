@@ -62,7 +62,7 @@ namespace ROR_O
 
         internal static void Begin(string id)
         {
-            if ((id == "host-before" || id == "host-items") && previousDirector == null)
+            if ((id == "host-before" || id == "host-items" || PerfLateStage.IsRow(id)) && previousDirector == null)
             {
                 previousDirector = CombatDirector.cvDirectorCombatDisable.value;
                 CombatDirector.cvDirectorCombatDisable.value = true;
@@ -71,7 +71,8 @@ namespace ROR_O
 
         internal static void Prepare(string id, TextWriter writer)
         {
-            if (id == "host-before" || id == "host-after")
+            if (PerfLateStage.IsRow(id)) PerfLateStage.Check(id, writer);
+            else if (id == "host-before" || id == "host-after")
             {
                 Census(id, writer);
             }
@@ -87,6 +88,35 @@ namespace ROR_O
                 }
 
                 writer.WriteLine($"check host-items passed, player model ready, original displays={baselineDisplays}");
+            }
+            else if (id == "inventory-empty")
+            {
+                EnsureLocal();
+                var inventory = CharacterBody.readOnlyInstancesList.First(b => b && b.isPlayerControlled).inventory;
+                var location = EquipmentLocation.zero;
+                var original = inventory.GetEquipment(location);
+                if (original.equipmentIndex != EquipmentIndex.None)
+                    throw new InvalidOperationException("Expected a fresh empty inventory");
+                try
+                {
+                    PerfOverrides.EmptyEquipment = true;
+                    EmptyEquipmentPatch.Skips = 0;
+                    inventory.RefreshInventoryStateServer();
+                    if (EmptyEquipmentPatch.Skips != 1) throw new InvalidOperationException("Empty slot not skipped");
+                    var equipment = RoR2Content.Equipment.CommandMissile.equipmentIndex;
+                    inventory.SetEquipment(new EquipmentState(equipment, Run.FixedTimeStamp.now - 1f, 0), location);
+                    inventory.RefreshInventoryStateServer();
+                    var after = inventory.GetEquipment(location);
+                    if (after.equipmentIndex != equipment || after.charges == 0)
+                        throw new InvalidOperationException("Equipped item failed to recharge");
+                }
+                finally
+                {
+                    PerfOverrides.EmptyEquipment = false;
+                    inventory.SetEquipment(original, location);
+                    EmptyEquipmentPatch.Skips = 0;
+                }
+                writer.WriteLine("check inventory-empty passed, empty skipped and equipped slot recharged");
             }
             else if (id == "host-snapshots")
             {
@@ -106,9 +136,11 @@ namespace ROR_O
                 LocalSnapshotPatch.LocalCopies = LocalSnapshotPatch.SkippedCopies = 0;
                 writer.WriteLine("check host-snapshots passed, original message bytes and channel, two ready peers, one unready, one local");
             }
-            else if (id == "path-goal")
+            else if (id == "path-goal" || id == "path-budget")
             {
                 EnsureLocal();
+                PerfOverrides.LimitPaths = false;
+                if (id == "path-budget") PerfOverrides.SharedGoals = false;
                 var bodies = CharacterBody.readOnlyInstancesList;
                 var body = bodies.First(b => SharedGoalPatch.Eligible(b) && !b.isFlying);
                 int bosses = 0;
@@ -167,7 +199,17 @@ namespace ROR_O
                 }
 
                 SharedGoalPatch.Lookups = SharedGoalPatch.Reused = 0;
-                writer.WriteLine($"check path-goal passed, {bosses} bosses/champions bypassed, 5 repeated goals checked, {agents.Length} agents per goal");
+                checkBudget = id == "path-budget";
+                maximum = received = championRequests = 0;
+                if (checkBudget)
+                {
+                    var boss = bodies.First(b => b && (b.isChampion || b.isBoss) && !b.isFlying);
+                    BaseAI.nodeGraphNavigationSystem.RequestAgent(ref champion);
+                    champion.ConfigureFromBody(boss);
+                    champion.enabled = true;
+                    champion.goalPosition = boss.footPosition + Vector3.up * 5f;
+                }
+                writer.WriteLine($"check {id} passed, {bosses} bosses/champions bypassed, 5 repeated goals checked, {agents.Length} agents per goal");
             }
         }
 
@@ -226,6 +268,8 @@ namespace ROR_O
                 agents[i].InvalidatePath();
             }
 
+            if (champion.system != null) champion.InvalidatePath();
+
             if (manager && queue != null && flush != null)
             {
                 // Keep the real writer and packet size. Never push test packets onto a remote peer.
@@ -264,8 +308,27 @@ namespace ROR_O
             }
         }
 
+        private static BroadNavigationSystem.Agent champion;
+        private static int championRequests;
+        private static bool checkBudget;
+        private static int maximum, received;
+
+        internal static void CheckChampion(int index)
+        {
+            if (checkBudget && champion.system != null && index == (int)champion.handle) championRequests++;
+        }
+
+        internal static void PathIssued(int index, int issued)
+        {
+            if (!checkBudget) return;
+            maximum = Math.Max(maximum, issued);
+            for (int i = 0; i < agents.Length; i++)
+                if ((int)agents[i].handle == index) received |= 1 << i;
+        }
+
         internal static string Finish(string id, bool on)
         {
+            if (PerfLateStage.IsRow(id)) return ", " + PerfLateStage.State(id);
             if (id == "host-items")
             {
                 int extra = HostSample.DisplayCount(model) - baselineDisplays;
@@ -288,6 +351,23 @@ namespace ROR_O
                 }
 
                 return $", local={copies}, skipped={skipped}, {Batch} extra snapshots/frame";
+            }
+
+            if (id == "inventory-empty")
+            {
+                int skips = EmptyEquipmentPatch.Skips;
+                EmptyEquipmentPatch.Skips = 0;
+                if (on ? skips < 1000 : skips != 0) throw new InvalidOperationException("Empty slot count " + skips);
+                return $", empty skips={skips}";
+            }
+
+            if (id == "path-budget")
+            {
+                if (championRequests < 250 || received != 15 || (on ? maximum != 1 : maximum < 4))
+                    throw new InvalidOperationException($"Navigation budget mismatch {maximum}, served mask {received}, champion {championRequests}");
+                string result = $", max routes/step={maximum}, served=4/4, champion requests={championRequests}";
+                maximum = received = championRequests = 0;
+                return result;
             }
 
             if (id == "path-goal")
@@ -321,6 +401,8 @@ namespace ROR_O
                 }
             }
 
+            if (champion.system != null) champion.system.ReturnAgent(ref champion);
+            checkBudget = false;
             ApplyDisplays(false);
             model = null;
             manager = null;

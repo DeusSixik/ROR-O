@@ -18,6 +18,23 @@ namespace ROR_O.patches
     {
         private static ConfigEntry<bool>? skipLocal;
         private static ConfigEntry<bool>? sharedGoals;
+        private static ConfigEntry<bool>? limitPaths;
+
+        private static ConfigEntry<bool>? emptyEquipment;
+
+        internal static bool EmptyEquipment =>
+#if DEBUG
+            // Dev stand only.
+            PerfOverrides.EmptyEquipment ??
+#endif
+            emptyEquipment?.Value == true;
+
+        internal static bool LimitPaths =>
+#if DEBUG
+            // Dev stand only.
+            PerfOverrides.LimitPaths ??
+#endif
+            limitPaths?.Value == true;
 
         internal static bool SkipLocal =>
 #if DEBUG
@@ -41,11 +58,42 @@ namespace ROR_O.patches
             sharedGoals = config.Bind("Navigation", "Experimental Shared AI Goal Lookup", false,
                 "Experimental. Ordinary monsters with the same graph, hull and exact goal can reuse the last destination node "
                 + "during one navigation step. Each agent still computes its own path. Bosses and champions always use the original lookup.");
+            limitPaths = config.Bind("Navigation", "Experimental Navigation Budget", false,
+                "Experimental. Start at most one new ordinary monster route per AI step, oldest request first. "
+                + "Existing paths still update. Bosses and champions bypass the limit. Crowds can react more slowly.");
+            emptyEquipment = config.Bind("Inventory", "Experimental Skip Empty Equipment", false,
+                "Experimental. Skip charge and cooldown calculations on the server for a single empty equipment slot. "
+                + "Keep off if mods depend on cooldown callbacks for empty slots.");
             RiskOfOptionsIntegration.Hold(new RiskOfOptionsCatalog
             {
                 SkipLocalCharacterSnapshots = skipLocal,
+                SkipEmptyEquipment = emptyEquipment,
+                NavigationBudget = limitPaths,
                 SharedGoalLookup = sharedGoals
             });
+        }
+    }
+
+    // Experimental. RecalculateEquipmentSetsServer has already run. Empty slots
+    // have no timers to advance. Always let the game handle multiple slots/sets.
+    [HarmonyPatch(typeof(Inventory), "UpdateEquipment")]
+    internal static class EmptyEquipmentPatch
+    {
+#if DEBUG
+        // Dev stand only.
+        internal static int Skips;
+#endif
+        private static bool Prefix(Inventory __instance)
+        {
+            if (!HostExperiments.EmptyEquipment || !NetworkServer.active ||
+                __instance.equipmentSlotCount != 1 || __instance.equipmentSetCount != 1 ||
+                __instance.GetEquipment(EquipmentLocation.zero).equipmentIndex != EquipmentIndex.None)
+                return true;
+#if DEBUG
+            // Dev stand only.
+            Skips++;
+#endif
+            return false;
         }
     }
 
@@ -134,6 +182,12 @@ namespace ROR_O.patches
         // Only consecutive identical queries in one synchronous batch can share a
         // destination. The path, origin, traversal penalties and jumps remain per agent.
         [HarmonyPrefix, HarmonyPatch(typeof(NodeGraphNavigationSystem), "UpdateAgents")]
+        private static void BeginStep(NodeGraphNavigationSystem __instance)
+        {
+            ResetLookup();
+            NavigationBudget.Begin(__instance);
+        }
+
         internal static void ResetLookup()
         {
             lastGraph = null;
@@ -157,6 +211,7 @@ namespace ROR_O.patches
                 Array.Resize(ref owners, Mathf.NextPowerOfTwo(i + 1));
             }
 
+            if (!ReferenceEquals(owners[i], __1)) NavigationBudget.Release(i);
             owners[i] = __1;
         }
 
@@ -166,6 +221,7 @@ namespace ROR_O.patches
             int i = (int)__0;
             if (ReferenceEquals(__instance, BaseAI.nodeGraphNavigationSystem) && (uint)i < (uint)owners.Length)
             {
+                NavigationBudget.Release(i);
                 owners[i] = null;
             }
         }
@@ -174,8 +230,20 @@ namespace ROR_O.patches
         private static IEnumerable<CodeInstruction> Redirect(IEnumerable<CodeInstruction> instructions)
         {
             MethodInfo original = AccessTools.Method(typeof(NodeGraph), nameof(NodeGraph.ComputePath));
+            var budget = AccessTools.Field(typeof(NodeGraphNavigationSystem), "remainingAgentUpdateBudget");
+            bool first = true;
             foreach (var instruction in instructions)
             {
+                // Only the first read controls creation. Keep the completion check intact.
+                if (first && instruction.LoadsField(budget))
+                {
+                    first = false;
+                    yield return instruction;
+                    yield return new CodeInstruction(OpCodes.Ldarg_0);
+                    yield return new CodeInstruction(OpCodes.Ldarg_1);
+                    yield return new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(NavigationBudget), nameof(NavigationBudget.Allow)));
+                    continue;
+                }
                 if (!instruction.Calls(original))
                 {
                     yield return instruction;
@@ -197,6 +265,7 @@ namespace ROR_O.patches
             try
             {
                 int index = (int)handle;
+                NavigationBudget.Charge(system, index);
                 if (HostExperiments.SharedGoals && ReferenceEquals(system, BaseAI.nodeGraphNavigationSystem)
                     && (uint)index < (uint)owners.Length && Eligible(owners[index]) && original.position.HasValue)
                 {
@@ -217,6 +286,8 @@ namespace ROR_O.patches
                 HitchProbes.Note(HitchProbes.Id.AiPath, started);
             }
         }
+
+        internal static bool Ordinary(int index) => (uint)index < (uint)owners.Length && Eligible(owners[index]);
 
         internal static bool Eligible(CharacterBody? body)
         {

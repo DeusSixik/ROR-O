@@ -98,7 +98,8 @@ if (windows.length) {
     console.log('Charged samples require two clear endpoints. Counts are frame-weighted averages of window endpoints.');
     console.log('Legacy Bazaar visits have no enemy census. Missing measurements are marked with a dash.');
     const metrics = ['frame_ms', 'fixed_ms', 'late_ms', 'n.scene', 'n.uicam', 'exp.NetworkCallbacks.LateUpdate',
-        'exp.AI.PathRequest', 'exp_network_objects', 'exp_projectiles', 'exp_vfx', 'exp_nav_slots', 'exp_player_displays'];
+        'exp.AI.PathRequest', 'exp.Inventory.RefreshInventoryStateServer', 'exp_network_objects', 'exp_projectiles', 'exp_vfx', 'exp_nav_slots', 'exp_player_displays',
+        'exp_allies', 'exp_pickups', 'exp_item_types'];
     console.log(['log', 'scene', 'players', 'stage_clear', 'run_minute', 'frames', ...metrics].join('\t'));
     const groups = new Map();
     for (const w of windows) {

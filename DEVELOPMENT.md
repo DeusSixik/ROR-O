@@ -134,7 +134,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems
 - `path-goal` verifies boss and champion exclusions and invalidates four test paths to one common point per frame, alternating heights of 135 m and 360 m. The test amplifies a rare situation. Lookup and reuse counts include warmup. Compare the full `exp.AI.PathRequest` and `exp.NodeGraphNavigation.UpdateAgents` timings. Moving destination lookup outside `ComputePath` lowers its reported cost even if the request takes just as long.
 - `host-items` measures the same survivor before and after attaching up to 50 common and uncommon item visuals through CharacterModel. It requires at least 20 added displays and zero enemies. It changes no inventory or gameplay effects and restores the displays from inventory. This isolated cost check is exclusive to the Debug stand.
 
-For live play, leave both new options off for the control. Change one option at a time on the host. Test a remote vanilla client with a moving host and a moving remote owner. Repeat with a second remote observer when possible. Check stage changes and reconnects. For navigation, compare airborne and grounded targets, blocked routes, gates and bosses. The host keeps the original network packet format. Mods that listen for the host's local copy can behave differently.
+For live play, leave all four experimental host options off for the control. Change one option at a time on the host. Test a remote vanilla client with a moving host and a moving remote owner. Repeat with a second remote observer when possible. Check stage changes and reconnects. For navigation, compare airborne and grounded targets, blocked routes, gates and bosses. The host keeps the original network packet format. Mods that listen for the host's local copy can behave differently.
 
 With Hitch Watch enabled, save the CSV on both machines. Hold a fixed view for at least 40 seconds after charging and clearing enemies. Repeat on a later visit to the same stage. Record the player count, survivor, equipment, active items, mods and settings. Read the logs locally with Node.js.
 
@@ -146,6 +146,31 @@ node tools/host-cost.mjs "G:\program\steam\steamapps\common\Risk of Rain 2" "<pr
 The tool reads matching CSVs directly inside each directory or accepts individual files. It weights main-thread Mono totals by rendered frames. A server sample requires at least 300 frames and more than 0.9 server updates per frame. Steam sends indicate traffic. Body activity is a proxy for scene load. Method costs include callees and overlap. Raw frame percentiles cannot be recovered from Mono totals or by averaging rolling Hitch Watch percentiles.
 
 Hitch Watch summary `detail` records microseconds and calls per accepted frame. The experimental navigation timer covers one complete batch including unused slots. Older per-agent counts include inactive handles. The `exp_*` columns count objects at the end of a window. Stage clears and charge state use -1 when unavailable. Navigation slots include inactive capacity. Player displays count attached prefabs on living player models, including equipment. A missing model or display list gives -1. Remote peers count ready nonlocal connections. Compare charged samples with zero monsters, bosses and projectiles separately from legacy Bazaar visits. Endpoint counts cannot certify an entire interval as idle. Camera timings include waits and post-processing.
+
+### Host threading in RoR2 1.5.1.1
+
+The plugin uses the existing game process. The listen host registers the server's GameObjects with its local client in `NetworkServer.ActivateLocalClientScene`. Unity drives the server from `NetworkCallbacks.LateUpdate` and gameplay from callbacks such as `Run.FixedUpdate`. A second copy of the managed assemblies would still call the same native engine. Starting a server on a worker would leave those callbacks on the Unity thread.
+
+Keep Unity object access on the main thread or use supported job APIs such as the transform jobs in `ParallelSnapshotGather`. In particular, `NetworkWriter.Write(GameObject)` looks up a NetworkIdentity even during serialization. For any experimental worker encoder, capture the ID and values before handing them off, preserve ordering and verify the resulting bytes and channel. Compare the full frame including the cost of gathering data and waiting for workers.
+
+### Experimental navigation budget and late stages
+
+The **Experimental Navigation Budget** option in Navigation starts at most one new route for ordinary monsters per navigation step when the game supplies its normal budget of one. The queue reserves the next step for the oldest waiting request. Existing movement, path completion, bosses, champions and other teams use the game's normal update. This can delay retargeting under load. Start with both navigation experiments off. Test the budget and shared destinations separately. A one-route limit leaves few opportunities to share destination nodes in the same step.
+
+Run these Debug checks with an offline profile and a fresh run.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems host-before,path-budget,inventory-empty,host-after,late-early,late-empty,late-inventory,late-hud,late-scrap,late-drones,late-loot -TimeoutSec 900
+```
+
+- `path-budget` keeps the 100-body rig, forces four requests and independently invalidates a champion route each frame. Check the maximum number of ordinary routes per simulation step, service for all four agents and the champion's count. The counters include warmup. Compare UpdateAgents, AI.PathRequest and the full frame.
+- `inventory-empty` tests the Experimental Skip Empty Equipment option. The Debug stand checks a fresh slot, equips a missile launcher with an expired timer, verifies that it gains a charge, then restores the slot. It compares server inventory refreshes for the same 100 bodies. Compare `exp.Inventory.RefreshInventoryStateServer` in the probes. Other mods that attach side effects to charge or cooldown calculations for empty inventories can observe the shortcut.
+- `late-early` records a cleared initial map. `late-empty` advances to a new instance of the same map after setting the run clock to 65 minutes and the stage counter to nine. Normal stage advancement brings the count to ten. The map layout can change. The stand pauses combat spawns, sets the teleporter charge and enters its charged state. This avoids the time and randomness of ten actual fights. The late rows temporarily remove the frame cap and VSync.
+- `late-inventory` adds permanent stacks of up to 30 common, 30 uncommon and ten rare items. The real inventory, display and gameplay systems stay active. `late-hud` compares the same inventory with the main HUD panel shown and hidden. `late-scrap` calls the server scrapper with an actual interactor and checks the inventory decrease.
+- `late-drones` adds 12 allied drones with their AI active. `late-loot` adds 24 network pickups around the player. Use the rows in order. Later rows retain the preceding load, including the scrap transaction. End the test run after this suite. The stand removes its own synthetic objects, restores the HUD and graphics limits and disconnects on automatic exit.
+- For live multiplayer, keep the view steady for several summary windows after charging. The new Hitch Watch columns `exp_allies`, `exp_pickups` and `exp_item_types` count living non-player bodies on the player team, tracked generic pickups, and the sum of inventory acquisition-list lengths for living players. These lists can include hidden entries and count each acquired type once per player. They differ from the stand's count of visible permanent stacks.
+
+Automatic command-line runs keep their test settings out of the game and Steam configuration archives.
 
 ### Reading results
 

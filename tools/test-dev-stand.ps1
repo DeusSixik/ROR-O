@@ -17,7 +17,7 @@ try {
     try { $bytes = $reader.ReadBytes($dll.Length) } finally { $reader.Dispose() }
     $player = [Text.Encoding]::ASCII.GetString($bytes)
     $stand = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($debug))
-    foreach ($name in 'PerfAutotest','PerfRegression','PerfOverrides','PerfExperimentChecks','PerfHostChecks','CheckProfiles','ArmCosts','ReleaseCosts','CopyPlayerLoop') {
+    foreach ($name in 'PerfAutotest','PerfRegression','PerfOverrides','PerfExperimentChecks','PerfHostChecks','StandArchiveGuard','PerfLateStage','CheckProfiles','ArmCosts','ReleaseCosts','CopyPlayerLoop') {
         if (!$stand.Contains($name) -or $player.Contains($name)) { throw "Check the build guards for $name" }
     }
     # String literals live in the UTF-16 user string heap, which can start at either byte offset.
@@ -53,7 +53,7 @@ try {
     Set-Content -LiteralPath $log -Value $events
     Set-Content -LiteralPath $report -Value $valid
     & $launcher -Systems generic-ik -Report $report -LogPath $log
-    foreach ($systemId in 'settings-profiles','host-items','host-snapshots','path-goal','effect-checks','trail-mesh','skip-clean-unet','parallel-snapshots') {
+    foreach ($systemId in 'settings-profiles','inventory-empty','path-budget','late-early','late-empty','late-inventory','late-hud','late-scrap','late-drones','late-loot','host-items','host-snapshots','path-goal','effect-checks','trail-mesh','skip-clean-unet','parallel-snapshots') {
         Set-Content -LiteralPath $report -Value ($valid.Replace('generic-ik', $systemId))
         if ($systemId -eq 'settings-profiles') {
             Assert-StandRejected 'Missing profile check' $systemId
@@ -61,11 +61,15 @@ try {
             Assert-StandRejected 'Missing functional check' $systemId
         }
     }
-    foreach ($systemId in 'host-snapshots','path-goal') {
+    foreach ($systemId in 'host-snapshots','path-goal','path-budget','inventory-empty') {
         $fixture = @($valid[0], "check $systemId passed, fixture") + $valid[1..4].Replace('generic-ik', $systemId)
         Set-Content -LiteralPath $report -Value $fixture
         if ($systemId -eq 'host-snapshots') {
             Assert-StandRejected 'Missing local packet' $systemId
+        } elseif ($systemId -eq 'inventory-empty') {
+            Assert-StandRejected 'Missing empty equipment' $systemId
+        } elseif ($systemId -eq 'path-budget') {
+            Assert-StandRejected 'Missing navigation budget' $systemId
         } else {
             Assert-StandRejected 'Missing distant path' $systemId
         }
