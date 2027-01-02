@@ -48,6 +48,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-dev-stand.ps1
 
 The offline tests inspect the DLL inside the ZIP and exercise the validator with synthetic reports and logs. They require neither Steam nor a local game profile when the reference bundle is complete.
 
+### Plugin startup
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev-stand.ps1 -Systems startup` with the same profile on each build. The Debug timer covers one call to `RORO.Awake`, including configuration and patch installation. Read `startup: ROR-O Awake` in milliseconds. Each new sample needs a fresh process. The menu opens after this measurement, and F8 reports the value from the current launch.
+
+Check the log for Generic IK, pooled effects and Risk of Options when installed. With LookingGlass enabled, check that both the item description and buff timer hooks install. Repeat without LookingGlass to verify that the remaining patches still load. Use `typeof` or a lookup scoped to the owning assembly for new targets. HarmonyX's `AccessTools.TypeByName` fallback can enumerate types in large assemblies such as MMHOOK.
+
 ### Regression checks for PR #37
 
 Run the checks first on the stand branch based on `main`. Repeat on a disposable local branch that includes the stand and the PR. For example, from the clean stand branch run

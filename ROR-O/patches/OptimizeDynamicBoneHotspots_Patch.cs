@@ -1,4 +1,3 @@
-using System;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -14,12 +13,8 @@ namespace ROR_O.patches
             public bool Simulate;
         }
 
-        private static readonly Type? DynamicBoneType = AccessTools.TypeByName("DynamicBone");
-        private static readonly FieldInfo? DynamicBoneRootField =
-            DynamicBoneType != null ? AccessTools.Field(DynamicBoneType, "m_Root") : null;
-
-        private static readonly FieldInfo? DynamicBoneNeverOptimizeField =
-            DynamicBoneType != null ? AccessTools.Field(DynamicBoneType, "neverOptimize") : null;
+        private static readonly FieldInfo? DynamicBoneRootField = AccessTools.Field(typeof(DynamicBone), "m_Root");
+        private static readonly FieldInfo? DynamicBoneNeverOptimizeField = AccessTools.Field(typeof(DynamicBone), "neverOptimize");
 
         private static readonly FixedConditionalWeakTable<Component, DynamicBoneState> StateByBone =
             new FixedConditionalWeakTable<Component, DynamicBoneState>();

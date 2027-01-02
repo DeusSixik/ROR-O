@@ -39,6 +39,13 @@ function Test-StandReport([string]$Path) {
         return
     }
     foreach ($id in $ids) {
+        if ($id -eq 'startup') {
+            $startup = @($lines -clike 'startup:*')
+            if ($startup.Count -ne 1 -or $startup[0] -cnotmatch '^startup: ROR-O Awake (?!0\.00 )\d+\.\d{2} ms$') {
+                throw 'Missing or invalid Awake measurement'
+            }
+            continue
+        }
         if ($id -eq 'settings-profiles') {
             foreach ($group in 'Damage Numbers','Dynamic Bones','Generic IK','Spawns','Effects') {
                 if ($lines -cnotcontains "check profile $group passed") { throw "Missing profile check for $group" }

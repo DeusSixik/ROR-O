@@ -16,6 +16,8 @@ namespace ROR_O
     // allows it. Semi-automatic never changes the scene; F9 starts the sample.
     internal sealed class PerfAutotest : MonoBehaviour
     {
+        internal double AwakeMilliseconds;
+
         private const int Capacity = 16384;
         private const int SampleFrames = 400;
         // A 45 ms crowd frame collects about 130 frames in 6 s, under the 300-frame bar.
@@ -557,14 +559,7 @@ namespace ROR_O
             line.Append(" ms/frame average, ");
             line.Append((onP99 - offP99).ToString("+0.00;-0.00", CultureInfo.InvariantCulture));
             line.Append(" ms/frame 1%");
-            string text = line.ToString();
-            results.Add(text);
-            RORO.GlobalLogger?.LogInfo(text);
-            if (writer != null)
-            {
-                writer.WriteLine(text);
-                writer.Flush();
-            }
+            WriteResult(line.ToString());
         }
 
         private void StopRun()
@@ -681,6 +676,14 @@ namespace ROR_O
             expectedScene = "";
             expectedAlias = "";
             RORO.GlobalLogger?.LogInfo("Perf autotest measuring " + system.Id + ". " + system.Instruction);
+            if (system.Kind == PerfSampleKind.Startup)
+            {
+                // Awake ran once, before the title scene. Replaying it would install duplicate hooks.
+                WriteResult(system.Id + ": ROR-O Awake " + AwakeMilliseconds.ToString("0.00", CultureInfo.InvariantCulture) + " ms");
+                Advance();
+                return;
+            }
+
             comparePass = 0;
             offFrames = 0;
             if (automatic && system.Apply != null && system.IsOn != null)
@@ -915,7 +918,11 @@ namespace ROR_O
                 line.Append(note);
             }
 
-            string text = line.ToString();
+            WriteResult(line.ToString());
+        }
+
+        private void WriteResult(string text)
+        {
             results.Add(text);
             RORO.GlobalLogger?.LogInfo(text);
             if (writer != null)

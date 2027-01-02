@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Text;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using Grumpy;
 using HarmonyLib;
 using RoR2;
 using RoR2.Audio;
@@ -85,9 +86,9 @@ namespace ROR_O
         private static readonly FieldInfo? OmniField = AccessTools.Field(typeof(EffectManagerHelper), "_OmniEffects");
         private static readonly FieldInfo? PoolCapacityField = AccessTools.Field(typeof(EffectPool), "poolCapacity");
         private static readonly FieldInfo? OrphanField = AccessTools.Field(typeof(EffectPool), "_OrphanedEffects");
-        private static readonly FieldInfo? InUseField = FindPoolField("_InUse");
-        private static readonly FieldInfo? IdleField = FindPoolField("_Pool");
-        private static readonly MethodInfo? TimestampSetter = FindTimestampSetter();
+        private static readonly FieldInfo? InUseField = AccessTools.Field(typeof(GenericPool<EffectManagerHelper>), "_InUse");
+        private static readonly FieldInfo? IdleField = AccessTools.Field(typeof(GenericPool<EffectManagerHelper>), "_Pool");
+        private static readonly MethodInfo? TimestampSetter = AccessTools.PropertySetter(typeof(GenericPool<EffectManagerHelper>), "timestamp");
         private static readonly Vector3 Park = new Vector3(0f, -5000f, 0f);
         private static readonly object[] LoadArgs = new object[2];
 
@@ -350,7 +351,7 @@ namespace ROR_O
                 return;
             }
 
-            // TypeByName calls GetTypes on every loaded assembly. That scan was 18 seconds
+            // Harmony's fallback can enumerate types in every loaded assembly. That scan was 18 seconds
             // on the first pin. Both types live in AsyncManagement, so one assembly lookup is enough.
             Assembly? assembly = null;
             Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
@@ -828,28 +829,6 @@ namespace ROR_O
             inUse.Remove(helper);
             TimestampSetter?.Invoke(pool, new object[] { Time.realtimeSinceStartup });
             return true;
-        }
-
-        private static FieldInfo? FindPoolField(string name)
-        {
-            Type? open = AccessTools.TypeByName("Grumpy.GenericPool`1");
-            if (open == null)
-            {
-                return null;
-            }
-
-            return AccessTools.Field(open.MakeGenericType(typeof(EffectManagerHelper)), name);
-        }
-
-        private static MethodInfo? FindTimestampSetter()
-        {
-            Type? open = AccessTools.TypeByName("Grumpy.GenericPool`1");
-            if (open == null)
-            {
-                return null;
-            }
-
-            return AccessTools.PropertySetter(open.MakeGenericType(typeof(EffectManagerHelper)), "timestamp");
         }
 
         // False means the root was already inactive, so this return cannot skip the next SetActive.

@@ -34,7 +34,8 @@ namespace ROR_O
                 bone = actor.AddComponent<DynamicBone>();
                 bone.m_Root = actor.transform;
                 AccessTools.DeclaredMethod(typeof(DynamicBone), "SetupParticles").Invoke(bone, null);
-                ik = actor.AddComponent(AccessTools.TypeByName("Generics.Dynamics.InverseKinematics"));
+                ik = actor.AddComponent(OptimizeGenericIkLateUpdatePatch.InverseKinematicsType
+                    ?? throw new InvalidOperationException("GenericIK is unavailable"));
                 PerfOverrides.Bones = PerfOverrides.Ik = true;
                 frames = 0;
                 boneSkipped = ikSkipped = poseHeld = false;

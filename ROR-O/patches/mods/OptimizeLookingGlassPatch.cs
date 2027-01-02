@@ -28,21 +28,17 @@ namespace ROR_O.patches.mods
         // This method is applied only after the assembly is already loaded.
         // The formatter stays LookingGlass's own. A copied one goes stale on the next mod update, and the
         // scoreboard hook rebuilds every icon description on each SetItemIndex even when the icon did not change.
-        internal static void Register(Harmony harmony)
+        internal static void Register(Harmony harmony, Assembly lookingGlass)
         {
             try
             {
-                Type? type = AccessTools.TypeByName("LookingGlass.ItemStatsNameSpace.ItemStats");
+                Type? type = lookingGlass.GetType("LookingGlass.ItemStatsNameSpace.ItemStats", throwOnError: false);
                 MethodInfo? target = type == null ? null : AccessTools.DeclaredMethod(type, "GetItemDescription");
                 MethodInfo? prefix = AccessTools.DeclaredMethod(typeof(OptimizeLookingGlassPatch), nameof(Prefix));
                 MethodInfo? postfix = AccessTools.DeclaredMethod(typeof(OptimizeLookingGlassPatch), nameof(Postfix));
                 if (target == null || prefix == null || postfix == null)
                 {
-                    if (type != null)
-                    {
-                        RORO.GlobalLogger?.LogWarning("LookingGlass is loaded, but GetItemDescription could not be patched.");
-                    }
-
+                    RORO.GlobalLogger?.LogWarning("LookingGlass is loaded, but GetItemDescription could not be patched.");
                     return;
                 }
 

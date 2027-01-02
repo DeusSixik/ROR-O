@@ -259,14 +259,14 @@ namespace ROR_O.patches
 
         private static Hook? layoutHook;
 
-        internal static void Register()
+        internal static void Register(Assembly lookingGlass)
         {
             if (layoutHook != null)
             {
                 return;
             }
 
-            Type? type = AccessTools.TypeByName("LookingGlass.BuffTimers.BuffTimersClass");
+            Type? type = lookingGlass.GetType("LookingGlass.BuffTimers.BuffTimersClass", throwOnError: false);
             FieldInfo? hookField = type == null ? null : AccessTools.Field(type, "overrideHook");
             Hook? existing = hookField?.GetValue(null) as Hook;
             if (existing == null || hookField == null)

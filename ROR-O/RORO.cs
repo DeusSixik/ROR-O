@@ -1,4 +1,5 @@
 using BepInEx;
+using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
@@ -364,7 +365,7 @@ namespace ROR_O
 
     [BepInPlugin(Modguid, ModName, ModVersion)]
     [BepInDependency("com.rune580.riskofoptions", BepInDependency.DependencyFlags.SoftDependency)]
-    [BepInDependency("droppod.lookingglass", BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(LookingGlassGuid, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class RORO : BaseUnityPlugin
     {
         public static ManualLogSource? GlobalLogger { get; private set; }
@@ -372,9 +373,14 @@ namespace ROR_O
         private const string Modguid = "net.sixik.plugin.roro";
         private const string ModName = "ROR-O";
         private const string ModVersion = ModVersionInfo.Value;
+        private const string LookingGlassGuid = "droppod.lookingglass";
 
         private void Awake()
         {
+#if DEBUG
+            // Dev-only. A frame sample at the title screen misses plugin initialization.
+            var startup = System.Diagnostics.Stopwatch.StartNew();
+#endif
             GlobalLogger = Logger;
             GlobalLogger.LogInfo($"Initialize ROR-O mod: {ModName} v{ModVersion}");
 #if DEBUG
@@ -388,11 +394,21 @@ namespace ROR_O
 
             var harmony = new Harmony(Modguid);
             harmony.PatchAll();
-            patches.mods.OptimizeLookingGlassPatch.Register(harmony);
+            Chainloader.PluginInfos.TryGetValue(LookingGlassGuid, out var plugin);
+            var lookingGlass = plugin?.Instance?.GetType().Assembly;
+            if (lookingGlass != null)
+            {
+                patches.mods.OptimizeLookingGlassPatch.Register(harmony, lookingGlass);
+            }
+
             patches.OptimizeSphereSearch.Install(harmony);
             EffectPools.Install(harmony);
             GlobalLogger.LogInfo("Harmony patches applied successfully!");
-            patches.SkipUnchangedBuffTimerPatch.Register();
+            if (lookingGlass != null)
+            {
+                patches.SkipUnchangedBuffTimerPatch.Register(lookingGlass);
+            }
+
             HitchWatchStartup.Register(this);
             patches.DynamicBoneJobs.Install();
             patches.RegisterSteamP2PPatch.Register(this);
@@ -407,7 +423,7 @@ namespace ROR_O
             gameObject.AddComponent<FrameTimeGraph>();
 #if DEBUG
             // Dev-only. The stand can change scenes and spawn a stress crowd.
-            gameObject.AddComponent<PerfAutotest>();
+            gameObject.AddComponent<PerfAutotest>().AwakeMilliseconds = startup.Elapsed.TotalMilliseconds;
 #endif
         }
     }

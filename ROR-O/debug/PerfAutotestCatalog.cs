@@ -33,6 +33,7 @@ namespace ROR_O
 
     internal enum PerfSampleKind
     {
+        Startup,
         Live,
         StageLoad
     }
@@ -88,6 +89,12 @@ namespace ROR_O
     {
         internal static readonly PerfSystem[] Systems =
         {
+            Row(
+                "startup", "Plugin startup",
+                "Resolves patch targets without enumerating types across loaded assemblies.",
+                "ROR-O/RORO.cs", "", "Awake",
+                "Reports this launch's Awake time. Restart the game for another measurement.",
+                PerfSampleKind.Startup, NotToggleable),
             Row(
                 "settings-profiles",
                 "Settings profiles",

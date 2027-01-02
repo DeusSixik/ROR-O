@@ -9,6 +9,7 @@ using RoR2;
 using RoR2.Projectile;
 using RoR2.UI;
 using RoR2.UI.SkinControllers;
+using ROR_O.patches;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -105,7 +106,6 @@ namespace ROR_O
         private static readonly MorgueManager.HistoryFileInfo[] history = new MorgueManager.HistoryFileInfo[32];
 
         private static bool hooked;
-        private static bool typesFound;
         private static bool itemsReady;
         private static bool removingItem;
         private static bool waitingForLoad;
@@ -126,8 +126,6 @@ namespace ROR_O
         private static string status = "";
         private static string noteText = "";
         private static string builtScene = "";
-        private static Type? boneType;
-        private static Type? ikType;
         private static PerfSystem current = null!;
         private static int spawnedCount;
         private static int planCount;
@@ -772,13 +770,13 @@ namespace ROR_O
                 }
             }
 
-            if (rig == Rig.Bones && (boneType == null || !best[0]))
+            if (rig == Rig.Bones && !best[0])
             {
                 Fail("no masters with DynamicBone");
                 return;
             }
 
-            if (rig == Rig.Ik && (ikType == null || !best[0]))
+            if (rig == Rig.Ik && (OptimizeGenericIkLateUpdatePatch.InverseKinematicsType == null || !best[0]))
             {
                 Fail("no masters with InverseKinematics");
                 return;
@@ -1087,7 +1085,6 @@ namespace ROR_O
         {
             planCount = 0;
             missingMasters = 0;
-            FindTypes();
             if (rig == Rig.Light)
             {
                 Add("BeetleMaster", 16, -1, false, "");
@@ -1096,7 +1093,7 @@ namespace ROR_O
 
             if (rig == Rig.Bones || rig == Rig.Ik)
             {
-                Type? component = rig == Rig.Bones ? boneType : ikType;
+                Type? component = rig == Rig.Bones ? typeof(DynamicBone) : OptimizeGenericIkLateUpdatePatch.InverseKinematicsType;
                 if (component != null)
                 {
                     Rank(component);
@@ -1699,33 +1696,6 @@ namespace ROR_O
             {
                 history[i].LoadRunReport();
             }
-        }
-
-        private static void FindTypes()
-        {
-            if (typesFound)
-            {
-                return;
-            }
-
-            typesFound = true;
-            boneType = FindType("DynamicBone");
-            ikType = FindType("Generics.Dynamics.InverseKinematics");
-        }
-
-        private static Type? FindType(string fullName)
-        {
-            Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-            for (int i = 0; i < assemblies.Length; i++)
-            {
-                Type found = assemblies[i].GetType(fullName);
-                if (found != null)
-                {
-                    return found;
-                }
-            }
-
-            return null;
         }
 
         private static Rig RigFor(PerfSystem system)

@@ -17,6 +17,10 @@ try {
     try { $bytes = $reader.ReadBytes($dll.Length) } finally { $reader.Dispose() }
     $player = [Text.Encoding]::ASCII.GetString($bytes)
     $stand = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($debug))
+    # The method name is stored in the metadata of each assembly that calls it.
+    if ($player.Contains('TypeByName') -or $stand.Contains('TypeByName')) {
+        throw 'Resolve patch targets in their own assembly. Harmony TypeByName can scan every loaded type.'
+    }
     foreach ($name in 'PerfAutotest','PerfRegression','PerfOverrides','PerfExperimentChecks','PerfHostChecks','StandArchiveGuard','PerfLateStage','CheckProfiles','ArmCosts','ReleaseCosts','CopyPlayerLoop') {
         if (!$stand.Contains($name) -or $player.Contains($name)) { throw "Check the build guards for $name" }
     }
@@ -51,7 +55,10 @@ function Assert-StandRejected([string]$Expected, [string]$SystemId = 'generic-ik
 
 try {
     Set-Content -LiteralPath $log -Value $events
+    Set-Content -LiteralPath $report -Value @($valid[0], 'startup: ROR-O Awake 123.45 ms', $valid[4])
+    & $launcher -Systems startup -Report $report
     Set-Content -LiteralPath $report -Value $valid
+    Assert-StandRejected 'Missing or invalid Awake' 'startup'
     & $launcher -Systems generic-ik -Report $report -LogPath $log
     foreach ($systemId in 'settings-profiles','inventory-empty','path-budget','late-early','late-empty','late-inventory','late-hud','late-scrap','late-drones','late-loot','host-items','host-snapshots','path-goal','effect-checks','trail-mesh','skip-clean-unet','parallel-snapshots') {
         Set-Content -LiteralPath $report -Value ($valid.Replace('generic-ik', $systemId))

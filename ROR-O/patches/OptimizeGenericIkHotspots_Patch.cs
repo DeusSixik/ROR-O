@@ -13,7 +13,9 @@ namespace ROR_O.patches
             public int LastVisibleFrame = int.MinValue;
         }
 
-        private static readonly Type? InverseKinematicsType = AccessTools.TypeByName("Generics.Dynamics.InverseKinematics");
+        // Qualify the optional target so a missing type never triggers Harmony's AllTypes scan.
+        internal static readonly Type? InverseKinematicsType =
+            Type.GetType("Generics.Dynamics.InverseKinematics, GenericIK", throwOnError: false);
         private static readonly MethodInfo? InverseKinematicsLateUpdateMethod =
             InverseKinematicsType != null ? AccessTools.DeclaredMethod(InverseKinematicsType, "LateUpdate") : null;
 
